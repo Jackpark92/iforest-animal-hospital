@@ -25,6 +25,11 @@
       <section class="admin-dashboard" data-preview-dashboard hidden>
         <header class="admin-header"><div><p class="eyebrow">IFOREST CMS PREVIEW</p><h1>통합 콘텐츠 관리</h1></div><nav class="admin-header-actions" aria-label="Preview 관리자 메뉴"><span class="admin-draft-status" data-preview-mode></span><button class="button ghost" type="button" data-preview-new>새 글 작성</button><button class="button ghost" type="button" data-preview-logout>로그아웃</button></nav></header>
         <p class="admin-message" data-preview-message></p>
+        <section class="admin-deployment-status" aria-live="polite" data-preview-deployment-status hidden>
+          <div><strong>Preview 배포 상태</strong><p data-preview-deployment-copy></p></div>
+          <a class="button ghost" href="#" target="_blank" rel="noopener noreferrer" data-preview-deployment-link hidden>배포 확인</a>
+          <button class="button ghost" type="button" data-preview-retry-deploy hidden>배포 재시도</button>
+        </section>
         <section data-preview-list>
           <div class="admin-list-head"><h2>건강정보 · 치료사례</h2><button type="button" data-preview-new>새 글 작성</button></div>
           <div class="admin-list-tools"><label>콘텐츠 유형<select data-preview-type-filter><option value="">전체</option><option value="health_info">건강정보</option><option value="treatment_case">치료사례</option></select></label><label>공개 상태<select data-preview-status-filter><option value="">전체</option><option value="draft">임시저장</option><option value="private">비공개</option><option value="published">발행</option></select></label></div>

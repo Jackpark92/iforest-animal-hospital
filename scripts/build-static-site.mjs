@@ -8,7 +8,11 @@ const canonicalOrigin = 'https://iforestah.com';
 // CMS_ADMIN_MODE is intentionally set only for the Preview branch. It prevents
 // an unset Vercel system variable from ever falling back to the live admin config.
 const isPreviewBuild = process.env.CMS_ADMIN_MODE === 'preview' || process.env.VERCEL_ENV === 'preview';
-const ignoredDirectories = new Set(['.git', '.vercel', 'db', 'dist', 'mockups', 'node_modules', 'scripts']);
+const previewRobotsMeta = isPreviewBuild ? '<meta name="robots" content="noindex, nofollow">' : '';
+const ignoredDirectories = new Set([
+  '.git', '.vercel', 'admin', 'db', 'dist', 'docs', 'mockups', 'node_modules',
+  'playwright-report', 'scripts', 'supabase', 'test-results', 'tests'
+]);
 const rootPublicFiles = new Set([
   'index.html', 'archive.html', 'case.html', 'admin.html', 'styles.css', 'script.js',
   'case-archive.js', 'cases-data.js', 'contact-data.js', 'price-data.js', 'price-page.js',
@@ -133,6 +137,7 @@ function postDocument(post) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  ${previewRobotsMeta}
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}">
   <link rel="canonical" href="${canonical}">
@@ -162,7 +167,7 @@ function postDocument(post) {
 function listingDocument(type, posts) {
   const label = type === 'health_info' ? '건강정보' : '치료사례';
   const cards = posts.map((post) => `<li><a href="${slugPath(type, post.slug)}"><strong>${escapeHtml(post.title)}</strong>${post.excerpt ? `<span>${escapeHtml(post.excerpt)}</span>` : ''}</a></li>`).join('');
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${label} | 아이숲동물병원</title><meta name="robots" content="noindex"><link rel="canonical" href="${canonicalOrigin}/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/"><link rel="stylesheet" href="/styles.css"></head><body><main class="cms-list-page"><h1>${label}</h1><ul>${cards}</ul></main></body></html>`;
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${label} | 아이숲동물병원</title><meta name="robots" content="noindex, nofollow"><link rel="canonical" href="${canonicalOrigin}/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/"><link rel="stylesheet" href="/styles.css"></head><body><main class="cms-list-page"><h1>${label}</h1><ul>${cards}</ul></main></body></html>`;
 }
 
 async function generateCmsPages(posts) {
@@ -186,7 +191,9 @@ async function generateSeoFiles(posts) {
   const generatedUrls = posts.map((post) => `${canonicalOrigin}${slugPath(post.content_type, post.slug)}`);
   const urls = [...new Set([...existingUrls, ...generatedUrls])];
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((url) => `  <url><loc>${url}</loc></url>`).join('\n')}\n</urlset>\n`;
-  const robots = `User-agent: *\nAllow: /\nDisallow: /admin.html\nSitemap: ${canonicalOrigin}/sitemap.xml\n`;
+  const robots = isPreviewBuild
+    ? 'User-agent: *\nDisallow: /\n'
+    : `User-agent: *\nAllow: /\nDisallow: /admin.html\nSitemap: ${canonicalOrigin}/sitemap.xml\n`;
   await writeFile(join(output, 'sitemap.xml'), sitemap);
   await writeFile(join(output, 'robots.txt'), robots);
 }

@@ -220,6 +220,47 @@ $$;
 revoke all on function public.queue_preview_deployment(uuid) from public, anon, authenticated;
 grant execute on function public.queue_preview_deployment(uuid) to service_role;
 
+create or replace function public.start_pending_preview_deployment()
+returns table(job_id uuid, should_trigger boolean, requested_revision bigint)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  next_revision bigint;
+  active_job uuid;
+begin
+  perform pg_advisory_xact_lock(hashtext('iforest-preview-deployment'));
+  select requested_revision, active_job_id
+  into next_revision, active_job
+  from public.publication_state
+  where singleton = true;
+
+  if active_job is not null and exists (
+    select 1 from public.deployment_jobs
+    where id = active_job and status in ('queued', 'triggered', 'building')
+  ) then
+    return query select active_job, false, next_revision;
+    return;
+  end if;
+
+  if next_revision <= (select deployed_revision from public.publication_state where singleton = true) then
+    return;
+  end if;
+
+  insert into public.deployment_jobs (requested_revision)
+  values (next_revision)
+  returning id into active_job;
+  update public.publication_state
+  set active_job_id = active_job, updated_at = now()
+  where singleton = true;
+  return query select active_job, true, next_revision;
+end;
+$$;
+
+revoke all on function public.start_pending_preview_deployment() from public, anon, authenticated;
+grant execute on function public.start_pending_preview_deployment() to service_role;
+
 create index if not exists posts_public_idx on public.posts(status, content_type, published_at desc);
 create index if not exists posts_category_idx on public.posts(category_id, status, published_at desc);
 create index if not exists post_media_post_idx on public.post_media(post_id, sort_order);

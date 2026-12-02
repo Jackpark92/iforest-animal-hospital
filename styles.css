@@ -3835,6 +3835,33 @@ address {
   color: #b42318;
 }
 
+.admin-deployment-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  background: var(--green-soft);
+  border: 1px solid rgba(7, 86, 61, 0.2);
+  border-radius: 10px;
+}
+
+.admin-deployment-status > div {
+  min-width: 0;
+}
+
+.admin-deployment-status strong,
+.admin-deployment-status p {
+  display: block;
+}
+
+.admin-deployment-status p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .admin-file-drop {
   display: grid;
   min-height: 112px;
@@ -5909,6 +5936,11 @@ address {
   .admin-editor-actions {
     display: grid;
     grid-template-columns: 1fr;
+  }
+
+  .admin-deployment-status {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .admin-list-tools {

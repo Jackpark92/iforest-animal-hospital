@@ -1,5 +1,5 @@
 const previewConfig = window.IFOREST_PREVIEW_CMS_CONFIG || { mode: 'missing' };
-const previewState = { client: null, user: null, posts: [], categories: [], editingId: null, featuredMedia: null, bodyMedia: [], editor: null, filters: { type: '', status: '' } };
+const previewState = { client: null, user: null, posts: [], categories: [], deployment: { state: null, job: null }, deploymentTimer: null, editingId: null, featuredMedia: null, bodyMedia: [], editor: null, filters: { type: '', status: '' } };
 const previewStoreKey = 'iforest-cms-preview-posts';
 const previewSessionKey = 'iforest-cms-preview-session';
 const previewDraftKey = 'iforest-cms-preview-draft';
@@ -51,14 +51,42 @@ const renderList = () => {
   $$('[data-preview-edit]', container).forEach((button) => button.addEventListener('click', () => openEditor(button.dataset.previewEdit)));
 };
 
+const renderDeploymentStatus = () => {
+  const section = $('[data-preview-deployment-status]');
+  const copy = $('[data-preview-deployment-copy]');
+  const link = $('[data-preview-deployment-link]');
+  const retry = $('[data-preview-retry-deploy]');
+  const { state, job } = previewState.deployment;
+  if (!section || !copy || !link || !retry) return;
+  if (isMock() || (!job && (!state || state.requested_revision === state.deployed_revision))) { section.hidden = true; return; }
+
+  const statusCopy = {
+    queued: '발행 내용을 정리하고 있습니다.',
+    triggered: 'Vercel Preview 배포를 요청했습니다.',
+    building: 'Vercel에서 정적 HTML을 생성하고 있습니다.',
+    succeeded: 'Preview 홈페이지에 최신 발행 내용이 반영되었습니다.',
+    failed: 'Preview 배포에 실패했습니다. 재시도할 수 있습니다.',
+    canceled: 'Preview 배포가 취소되었습니다. 재시도할 수 있습니다.',
+  };
+  const revision = job?.requested_revision || state?.requested_revision;
+  copy.textContent = `${statusCopy[job?.status] || '배포 상태를 확인하고 있습니다.'}${revision ? ` (rev. ${revision})` : ''}`;
+  section.hidden = false;
+  link.hidden = !job?.deployment_url;
+  if (job?.deployment_url) link.href = `https://${job.deployment_url.replace(/^https?:\/\//, '')}`;
+  retry.hidden = !['failed', 'canceled'].includes(job?.status);
+};
+
 const loadRemoteData = async () => {
-  const [{ data: posts, error: postsError }, { data: categories, error: categoriesError }] = await Promise.all([
+  const [{ data: posts, error: postsError }, { data: categories, error: categoriesError }, { data: state, error: stateError }, { data: jobs, error: jobsError }] = await Promise.all([
     previewState.client.from('posts').select('*, category:categories(id,name,content_type)').order('updated_at', { ascending: false }),
-    previewState.client.from('categories').select('*').order('sort_order', { ascending: true })
+    previewState.client.from('categories').select('*').order('sort_order', { ascending: true }),
+    previewState.client.from('publication_state').select('requested_revision, deployed_revision, active_job_id').eq('singleton', true).maybeSingle(),
+    previewState.client.from('deployment_jobs').select('id, requested_revision, deployed_revision, status, deployment_url, last_error, requested_at, started_at, completed_at').order('requested_at', { ascending: false }).limit(1),
   ]);
-  if (postsError || categoriesError) throw new Error(postsError?.message || categoriesError?.message || 'CMS 데이터를 불러오지 못했습니다.');
+  if (postsError || categoriesError || stateError || jobsError) throw new Error(postsError?.message || categoriesError?.message || stateError?.message || jobsError?.message || 'CMS 데이터를 불러오지 못했습니다.');
   previewState.posts = posts || [];
   previewState.categories = categories || [];
+  previewState.deployment = { state: state || null, job: jobs?.[0] || null };
 };
 
 const writeDraft = () => {
@@ -203,8 +231,9 @@ const savePost = async (event) => {
     }
     clearDraft(); previewState.editingId = null; renderList(); setView('list');
     if (value.status === 'published' && !isMock()) {
-      const { error: publishError } = await previewState.client.functions.invoke('publish-content', { body: { postId: saved.id } });
-      setMessage(publishError ? `발행은 저장됐지만 Preview 배포 요청에 실패했습니다: ${publishError.message}` : '발행 및 Preview 배포를 요청했습니다. 실제 배포 완료 전까지 공개 완료로 표시하지 않습니다.', Boolean(publishError));
+      const { data: publishData, error: publishError } = await previewState.client.functions.invoke('publish-content', { body: { postId: saved.id } });
+      await loadRemoteData(); renderDeploymentStatus();
+      setMessage(publishError ? `발행은 저장됐지만 Preview 배포 요청에 실패했습니다: ${publishError.message}` : `발행 및 Preview 배포를 요청했습니다.${publishData?.status === 'queued' ? ' 현재 배포와 병합됩니다.' : ''} 실제 배포 완료 전까지 공개 완료로 표시하지 않습니다.`, Boolean(publishError));
     } else setMessage(value.status === 'published' ? '모의 발행 상태로 저장되었습니다.' : '저장되었습니다.');
   } catch (error) { setMessage(`저장 실패: ${error.message}`, true); }
 };
@@ -254,8 +283,29 @@ const deletePost = async () => {
   } catch (error) { setMessage(`삭제 실패: ${error.message}`, true); }
 };
 
+const retryDeployment = async () => {
+  if (isMock()) return;
+  const retry = $('[data-preview-retry-deploy]');
+  if (retry) retry.disabled = true;
+  try {
+    const { data, error } = await previewState.client.functions.invoke('retry-preview-deployment', { body: {} });
+    if (error) throw error;
+    await loadRemoteData(); renderDeploymentStatus();
+    setMessage(data?.status === 'queued' ? '기존 Preview 배포와 병합했습니다.' : 'Preview 배포를 다시 요청했습니다.');
+  } catch (error) { setMessage(`Preview 배포 재시도에 실패했습니다: ${error.message}`, true); }
+  finally { if (retry) retry.disabled = false; }
+};
+
 const showDashboard = async () => {
-  try { if (isMock()) previewState.posts = readMockPosts(); else await loadRemoteData(); setVisible('[data-preview-dashboard]', true); setView('list'); renderList(); }
+  try {
+    if (isMock()) previewState.posts = readMockPosts(); else await loadRemoteData();
+    setVisible('[data-preview-dashboard]', true); setView('list'); renderList(); renderDeploymentStatus();
+    if (!isMock() && !previewState.deploymentTimer) {
+      previewState.deploymentTimer = window.setInterval(async () => {
+        try { await loadRemoteData(); renderDeploymentStatus(); } catch { /* Preserve the last known deployment status. */ }
+      }, 10000);
+    }
+  }
   catch (error) { setVisible('[data-preview-missing]', true); $('[data-preview-missing-text]').textContent = `Preview CMS 데이터를 불러오지 못했습니다: ${error.message}`; }
 };
 const logout = async () => { if (isMock()) sessionStorage.removeItem(previewSessionKey); else await previewState.client.auth.signOut(); location.reload(); };
@@ -303,6 +353,7 @@ const boot = async () => {
   $('[data-preview-delete]').addEventListener('click', deletePost);
   $('[data-preview-type-filter]').addEventListener('change', (event) => { previewState.filters.type = event.target.value; renderList(); });
   $('[data-preview-status-filter]').addEventListener('change', (event) => { previewState.filters.status = event.target.value; renderList(); });
+  $('[data-preview-retry-deploy]').addEventListener('click', retryDeployment);
   $('[data-preview-logout]').addEventListener('click', logout);
 };
 

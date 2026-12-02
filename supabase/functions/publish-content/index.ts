@@ -15,6 +15,13 @@ Deno.serve(async (request) => {
     const { data: admin, error: adminError } = await service.from('content_admins').select('user_id').eq('user_id', auth.user.id).maybeSingle();
     if (adminError || !admin) return Response.json({ error: 'Administrator access is required.' }, { status: 403, headers: corsHeaders });
 
+    const { postId } = await request.json();
+    if (!postId) return Response.json({ error: 'A post ID is required.' }, { status: 400, headers: corsHeaders });
+    const { data: post, error: postError } = await service.from('posts').select('id, status').eq('id', postId).maybeSingle();
+    if (postError || !post || post.status !== 'published') {
+      return Response.json({ error: 'Only published posts can be deployed.' }, { status: 400, headers: corsHeaders });
+    }
+
     const hookUrl = Deno.env.get('VERCEL_PREVIEW_DEPLOY_HOOK_URL');
     if (!hookUrl) return Response.json({ error: 'Preview Deploy Hook is not configured.' }, { status: 503, headers: corsHeaders });
     const { data: queued, error: queueError } = await service.rpc('queue_preview_deployment', { p_requested_by: auth.user.id }).single();
