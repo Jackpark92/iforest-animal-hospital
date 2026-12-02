@@ -5,11 +5,14 @@ import sanitizeHtml from 'sanitize-html';
 const root = process.cwd();
 const output = join(root, 'dist');
 const canonicalOrigin = 'https://iforestah.com';
+// CMS_ADMIN_MODE is intentionally set only for the Preview branch. It prevents
+// an unset Vercel system variable from ever falling back to the live admin config.
+const isPreviewBuild = process.env.CMS_ADMIN_MODE === 'preview' || process.env.VERCEL_ENV === 'preview';
 const ignoredDirectories = new Set(['.git', '.vercel', 'db', 'dist', 'mockups', 'node_modules', 'scripts']);
 const rootPublicFiles = new Set([
   'index.html', 'archive.html', 'case.html', 'admin.html', 'styles.css', 'script.js',
   'case-archive.js', 'cases-data.js', 'contact-data.js', 'price-data.js', 'price-page.js',
-  'admin-cases.js', 'admin-config.js', 'admin-config.example.js', 'robots.txt', 'sitemap.xml'
+  'admin-cases.js', 'admin-config.js', 'admin-config.example.js', 'admin-preview.js', 'robots.txt', 'sitemap.xml'
 ]);
 
 const escapeHtml = (value = '') => String(value)
@@ -56,6 +59,24 @@ async function copyExistingPublicFiles() {
       await cp(join(root, entry.name), join(output, entry.name));
     }
   }));
+}
+
+async function configurePreviewAdmin() {
+  if (!isPreviewBuild) return;
+  const hasPreviewSupabase = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_PUBLISHABLE_KEY);
+  const mode = process.env.CMS_PREVIEW_MOCK === 'true' ? 'mock' : (hasPreviewSupabase ? 'supabase_pending' : 'missing');
+  const config = {
+    mode,
+    supabaseUrl: hasPreviewSupabase ? process.env.SUPABASE_URL : '',
+    supabasePublishableKey: hasPreviewSupabase ? process.env.SUPABASE_PUBLISHABLE_KEY : '',
+    tableName: 'posts',
+    storageBucket: 'cms-media'
+  };
+
+  // Never ship the source admin config to Preview: it may target the live CMS.
+  await rm(join(output, 'admin-config.js'), { force: true });
+  await cp(join(root, 'admin-preview.html'), join(output, 'admin.html'));
+  await writeFile(join(output, 'admin-preview-config.js'), `window.IFOREST_PREVIEW_CMS_CONFIG = ${JSON.stringify(config)};\n`);
 }
 
 async function fetchPublishedPosts() {
@@ -172,17 +193,27 @@ async function verifyOutput() {
   if (missing.length) throw new Error(`Build output is missing existing public files: ${missing.join(', ')}`);
 
   const source = await readdir(root, { withFileTypes: true });
-  const expected = source.filter((entry) => entry.isFile() && rootPublicFiles.has(entry.name)).map((entry) => entry.name);
+  const expected = source
+    .filter((entry) => entry.isFile() && rootPublicFiles.has(entry.name) && !(isPreviewBuild && entry.name === 'admin-config.js'))
+    .map((entry) => entry.name);
   const absent = [];
   for (const file of expected) {
     try { await stat(join(output, file)); } catch { absent.push(relative(root, join(root, file))); }
   }
   if (absent.length) throw new Error(`Build output omitted public root files: ${absent.join(', ')}`);
+  if (isPreviewBuild) {
+    for (const file of ['admin.html', 'admin-preview.js', 'admin-preview-config.js']) {
+      try { await stat(join(output, file)); } catch { throw new Error(`Preview administrator output is missing ${file}.`); }
+    }
+    try { await stat(join(output, 'admin-config.js')); } catch { return; }
+    throw new Error('Preview output must not contain the source admin-config.js.');
+  }
 }
 
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await copyExistingPublicFiles();
+await configurePreviewAdmin();
 const posts = await fetchPublishedPosts();
 await generateCmsPages(posts);
 await generateSeoFiles(posts);

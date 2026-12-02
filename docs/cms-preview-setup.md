@@ -29,6 +29,7 @@ project. Do not set Preview values in Production.
 | --- | --- |
 | `SUPABASE_URL` | Preview project URL |
 | `SUPABASE_PUBLISHABLE_KEY` | Preview project publishable key used by the static build to read published rows only |
+| `CMS_ADMIN_MODE` | Literal value `preview`; forces the Preview-only administrator and blocks any live-config fallback |
 | `VERCEL_ENV` | Supplied automatically by Vercel; expected value is `preview` |
 
 Future Edge Function secrets are configured in Supabase Edge Function secrets,
