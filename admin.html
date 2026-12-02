@@ -145,15 +145,17 @@
             <h3>본문 내용</h3>
             <p class="admin-help">진료 과정, 진단, 치료 내용 등을 자유롭게 작성해 주세요.</p>
             <div class="editor-toolbar" aria-label="본문 편집 도구">
-              <button type="button" data-command="formatBlock" data-value="h2">제목</button>
-              <button type="button" data-command="formatBlock" data-value="h3">소제목</button>
-              <button type="button" data-command="bold">굵게</button>
-              <button type="button" data-command="insertUnorderedList">목록</button>
-              <button type="button" data-command="formatBlock" data-value="blockquote">인용</button>
-              <button type="button" data-insert-hr>구분선</button>
+              <button type="button" data-editor-action="heading2">제목</button>
+              <button type="button" data-editor-action="heading3">소제목</button>
+              <button type="button" data-editor-action="bold">굵게</button>
+              <button type="button" data-editor-action="bulletList">목록</button>
+              <button type="button" data-editor-action="orderedList">번호 목록</button>
+              <button type="button" data-editor-action="blockquote">인용</button>
+              <button type="button" data-editor-action="horizontalRule">구분선</button>
               <button type="button" data-insert-link>링크</button>
-              <button type="button" data-command="undo">실행취소</button>
-              <button type="button" data-command="redo">다시실행</button>
+              <button type="button" data-editor-action="insertTable">표</button>
+              <button type="button" data-editor-action="undo">실행취소</button>
+              <button type="button" data-editor-action="redo">다시실행</button>
             </div>
             <div class="rich-editor" contenteditable="true" data-rich-editor aria-label="치료 사례 본문"></div>
           </section>
@@ -185,6 +187,7 @@
         </form>
       </section>
     </main>
+    <script src="assets/admin-editor.js"></script>
     <script src="admin-cases.js"></script>
   </body>
 </html>

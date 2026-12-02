@@ -1,0 +1,190 @@
+import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+import sanitizeHtml from 'sanitize-html';
+
+const root = process.cwd();
+const output = join(root, 'dist');
+const canonicalOrigin = 'https://iforestah.com';
+const ignoredDirectories = new Set(['.git', '.vercel', 'db', 'dist', 'mockups', 'node_modules', 'scripts']);
+const rootPublicFiles = new Set([
+  'index.html', 'archive.html', 'case.html', 'admin.html', 'styles.css', 'script.js',
+  'case-archive.js', 'cases-data.js', 'contact-data.js', 'price-data.js', 'price-page.js',
+  'admin-cases.js', 'admin-config.js', 'admin-config.example.js', 'robots.txt', 'sitemap.xml'
+]);
+
+const escapeHtml = (value = '') => String(value)
+  .replaceAll('&', '&amp;')
+  .replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;')
+  .replaceAll('"', '&quot;')
+  .replaceAll("'", '&#039;');
+
+const slugPath = (type, slug) => type === 'health_info'
+  ? `/health-info/${encodeURIComponent(slug)}/`
+  : `/treatment-cases/${encodeURIComponent(slug)}/`;
+
+const sanitizePublicHtml = (html = '') => sanitizeHtml(html, {
+  allowedTags: ['p', 'h2', 'h3', 'h4', 'strong', 'b', 'em', 'i', 'u', 's', 'ul', 'ol', 'li', 'blockquote', 'hr', 'br', 'a', 'img', 'figure', 'figcaption', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'span', 'iframe'],
+  allowedAttributes: {
+    a: ['href', 'target', 'rel', 'title'],
+    img: ['src', 'alt', 'width', 'height', 'loading'],
+    iframe: ['src', 'title', 'width', 'height', 'allow', 'allowfullscreen', 'frameborder'],
+    '*': ['class', 'data-align']
+  },
+  allowedSchemes: ['http', 'https', 'mailto'],
+  allowedSchemesByTag: { img: ['http', 'https'], iframe: ['https'] },
+  allowedIframeHostnames: ['www.youtube.com', 'youtube.com', 'player.vimeo.com'],
+  transformTags: {
+    a: (tagName, attribs) => ({
+      tagName,
+      attribs: { ...attribs, target: '_blank', rel: 'noopener noreferrer' }
+    }),
+    img: (tagName, attribs) => ({ tagName, attribs: { ...attribs, loading: 'lazy' } })
+  }
+});
+
+async function copyExistingPublicFiles() {
+  const entries = await readdir(root, { withFileTypes: true });
+  await Promise.all(entries.map(async (entry) => {
+    if (entry.isDirectory()) {
+      if (!ignoredDirectories.has(entry.name)) {
+        await cp(join(root, entry.name), join(output, entry.name), { recursive: true });
+      }
+      return;
+    }
+    if (rootPublicFiles.has(entry.name)) {
+      await cp(join(root, entry.name), join(output, entry.name));
+    }
+  }));
+}
+
+async function fetchPublishedPosts() {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) return [];
+
+  const endpoint = new URL('/rest/v1/posts', url);
+  endpoint.searchParams.set('select', 'id,content_type,slug,title,excerpt,content_html,content_text,seo_title,seo_description,published_at,updated_at,source_url,featured_media:media_assets!posts_featured_media_id_fkey(storage_bucket,storage_path,alt_text),category:categories(name,slug)');
+  endpoint.searchParams.set('status', 'eq.published');
+  endpoint.searchParams.set('published_at', 'not.is.null');
+  endpoint.searchParams.set('order', 'published_at.desc');
+
+  const response = await fetch(endpoint, {
+    headers: { apikey: key, Authorization: `Bearer ${key}` }
+  });
+  if (!response.ok) throw new Error(`Published CMS posts could not be read (${response.status}).`);
+  return response.json();
+}
+
+const mediaUrl = (media) => {
+  if (!media?.storage_bucket || !media?.storage_path) return '';
+  return `${process.env.SUPABASE_URL}/storage/v1/object/public/${encodeURIComponent(media.storage_bucket)}/${media.storage_path.split('/').map(encodeURIComponent).join('/')}`;
+};
+
+function postDocument(post) {
+  const pagePath = slugPath(post.content_type, post.slug);
+  const canonical = `${canonicalOrigin}${pagePath}`;
+  const title = post.seo_title || `${post.title} | 아이숲동물병원`;
+  const description = post.seo_description || post.excerpt || post.content_text || '';
+  const image = mediaUrl(post.featured_media);
+  const typeLabel = post.content_type === 'health_info' ? '건강정보' : '치료사례';
+  const contentHtml = sanitizePublicHtml(post.content_html);
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': post.content_type === 'health_info' ? 'BlogPosting' : 'Article',
+    headline: post.title,
+    description,
+    datePublished: post.published_at,
+    dateModified: post.updated_at || post.published_at,
+    mainEntityOfPage: canonical,
+    image: image || undefined,
+    publisher: { '@type': 'Organization', name: '아이숲동물병원', url: canonicalOrigin }
+  };
+  return `<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>${escapeHtml(title)}</title>
+  <meta name="description" content="${escapeHtml(description)}">
+  <link rel="canonical" href="${canonical}">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="${escapeHtml(title)}">
+  <meta property="og:description" content="${escapeHtml(description)}">
+  <meta property="og:url" content="${canonical}">
+  ${image ? `<meta property="og:image" content="${escapeHtml(image)}">` : ''}
+  <link rel="stylesheet" href="/styles.css">
+  <script type="application/ld+json">${JSON.stringify(jsonLd).replaceAll('<', '\\u003c')}</script>
+</head>
+<body>
+  <main class="cms-post-page">
+    <nav aria-label="Breadcrumb"><a href="/">홈</a> / <a href="/${post.content_type === 'health_info' ? 'health-info' : 'treatment-cases'}/">${typeLabel}</a> / ${escapeHtml(post.title)}</nav>
+    <article>
+      <p>${escapeHtml(post.category?.name || typeLabel)}</p>
+      <h1>${escapeHtml(post.title)}</h1>
+      ${post.excerpt ? `<p>${escapeHtml(post.excerpt)}</p>` : ''}
+      ${image ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(post.featured_media.alt_text || post.title)}" loading="eager">` : ''}
+      <div class="cms-post-content">${contentHtml}</div>
+    </article>
+  </main>
+</body>
+</html>`;
+}
+
+function listingDocument(type, posts) {
+  const label = type === 'health_info' ? '건강정보' : '치료사례';
+  const cards = posts.map((post) => `<li><a href="${slugPath(type, post.slug)}"><strong>${escapeHtml(post.title)}</strong>${post.excerpt ? `<span>${escapeHtml(post.excerpt)}</span>` : ''}</a></li>`).join('');
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${label} | 아이숲동물병원</title><meta name="robots" content="noindex"><link rel="canonical" href="${canonicalOrigin}/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/"><link rel="stylesheet" href="/styles.css"></head><body><main class="cms-list-page"><h1>${label}</h1><ul>${cards}</ul></main></body></html>`;
+}
+
+async function generateCmsPages(posts) {
+  const health = posts.filter((post) => post.content_type === 'health_info');
+  const cases = posts.filter((post) => post.content_type === 'treatment_case');
+  for (const post of [...health, ...cases]) {
+    const directory = join(output, slugPath(post.content_type, post.slug));
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'index.html'), postDocument(post));
+  }
+  for (const [type, entries] of [['health_info', health], ['treatment_case', cases]]) {
+    const directory = join(output, type === 'health_info' ? 'health-info' : 'treatment-cases');
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'index.html'), listingDocument(type, entries));
+  }
+}
+
+async function generateSeoFiles(posts) {
+  const existing = await readFile(join(root, 'sitemap.xml'), 'utf8').catch(() => '');
+  const existingUrls = [...existing.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1].replace('https://iforest-animal-hospital.vercel.app', canonicalOrigin));
+  const generatedUrls = posts.map((post) => `${canonicalOrigin}${slugPath(post.content_type, post.slug)}`);
+  const urls = [...new Set([...existingUrls, ...generatedUrls])];
+  const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((url) => `  <url><loc>${url}</loc></url>`).join('\n')}\n</urlset>\n`;
+  const robots = `User-agent: *\nAllow: /\nDisallow: /admin.html\nSitemap: ${canonicalOrigin}/sitemap.xml\n`;
+  await writeFile(join(output, 'sitemap.xml'), sitemap);
+  await writeFile(join(output, 'robots.txt'), robots);
+}
+
+async function verifyOutput() {
+  const required = ['index.html', 'styles.css', 'script.js', 'assets', 'price', 'archive.html', 'case.html'];
+  const missing = [];
+  for (const item of required) {
+    try { await stat(join(output, item)); } catch { missing.push(item); }
+  }
+  if (missing.length) throw new Error(`Build output is missing existing public files: ${missing.join(', ')}`);
+
+  const source = await readdir(root, { withFileTypes: true });
+  const expected = source.filter((entry) => entry.isFile() && rootPublicFiles.has(entry.name)).map((entry) => entry.name);
+  const absent = [];
+  for (const file of expected) {
+    try { await stat(join(output, file)); } catch { absent.push(relative(root, join(root, file))); }
+  }
+  if (absent.length) throw new Error(`Build output omitted public root files: ${absent.join(', ')}`);
+}
+
+await rm(output, { recursive: true, force: true });
+await mkdir(output, { recursive: true });
+await copyExistingPublicFiles();
+const posts = await fetchPublishedPosts();
+await generateCmsPages(posts);
+await generateSeoFiles(posts);
+await verifyOutput();
+console.log(`Static build complete: copied existing public site and generated ${posts.length} CMS posts.`);

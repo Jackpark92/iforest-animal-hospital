@@ -1,0 +1,69 @@
+-- CMS v2 RLS policies. Apply after cms-schema.sql.
+-- This file is additive and leaves existing case CMS policies intact.
+
+create or replace function public.is_content_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.content_admins
+    where user_id = auth.uid()
+  );
+$$;
+
+grant execute on function public.is_content_admin() to anon, authenticated;
+
+alter table public.content_admins enable row level security;
+alter table public.categories enable row level security;
+alter table public.tags enable row level security;
+alter table public.media_assets enable row level security;
+alter table public.posts enable row level security;
+alter table public.post_tags enable row level security;
+alter table public.post_media enable row level security;
+alter table public.post_revisions enable row level security;
+alter table public.legacy_case_mappings enable row level security;
+alter table public.migration_batches enable row level security;
+alter table public.migration_items enable row level security;
+alter table public.deployment_jobs enable row level security;
+alter table public.webhook_events enable row level security;
+alter table public.publication_state enable row level security;
+
+grant usage on schema public to anon, authenticated;
+grant select on public.categories, public.tags, public.posts, public.post_tags, public.post_media, public.media_assets to anon, authenticated;
+grant insert, update, delete on public.categories, public.tags, public.posts, public.post_tags, public.post_media, public.media_assets, public.post_revisions, public.legacy_case_mappings, public.migration_batches, public.migration_items, public.deployment_jobs, public.webhook_events, public.publication_state to authenticated;
+grant select on public.content_admins, public.post_revisions, public.legacy_case_mappings, public.migration_batches, public.migration_items, public.deployment_jobs, public.webhook_events, public.publication_state to authenticated;
+
+create policy "Content admins can read admin roles" on public.content_admins for select to authenticated using (public.is_content_admin());
+create policy "Content admins can manage admin roles" on public.content_admins for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+
+create policy "Active categories are public" on public.categories for select to anon, authenticated using (is_active);
+create policy "Content admins manage categories" on public.categories for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+create policy "Tags are public" on public.tags for select to anon, authenticated using (true);
+create policy "Content admins manage tags" on public.tags for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+
+create policy "Published posts are public" on public.posts for select to anon, authenticated using (status = 'published' and published_at is not null);
+create policy "Content admins manage posts" on public.posts for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+create policy "Published post tags are public" on public.post_tags for select to anon, authenticated using (exists (select 1 from public.posts where id = post_id and status = 'published' and published_at is not null));
+create policy "Content admins manage post tags" on public.post_tags for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+create policy "Published post media is public" on public.post_media for select to anon, authenticated using (exists (select 1 from public.posts where id = post_id and status = 'published' and published_at is not null));
+create policy "Content admins manage post media" on public.post_media for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+create policy "Published media metadata is public" on public.media_assets for select to anon, authenticated using (exists (select 1 from public.post_media pm join public.posts p on p.id = pm.post_id where pm.media_id = media_assets.id and p.status = 'published' and p.published_at is not null));
+create policy "Content admins manage media metadata" on public.media_assets for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+
+create policy "Content admins manage revisions" on public.post_revisions for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+create policy "Content admins manage legacy maps" on public.legacy_case_mappings for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+create policy "Content admins manage migration batches" on public.migration_batches for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+create policy "Content admins manage migration items" on public.migration_items for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+create policy "Content admins manage deployment jobs" on public.deployment_jobs for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+create policy "Content admins manage webhook events" on public.webhook_events for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+create policy "Content admins read publication state" on public.publication_state for select to authenticated using (public.is_content_admin());
+create policy "Content admins manage publication state" on public.publication_state for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+
+create policy "Public can read CMS media" on storage.objects for select to anon, authenticated using (bucket_id = 'cms-media');
+create policy "Content admins upload CMS media" on storage.objects for insert to authenticated with check (bucket_id = 'cms-media' and public.is_content_admin());
+create policy "Content admins update CMS media" on storage.objects for update to authenticated using (bucket_id = 'cms-media' and public.is_content_admin()) with check (bucket_id = 'cms-media' and public.is_content_admin());
+create policy "Content admins delete CMS media" on storage.objects for delete to authenticated using (bucket_id = 'cms-media' and public.is_content_admin());

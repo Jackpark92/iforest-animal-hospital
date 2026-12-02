@@ -16,6 +16,7 @@ const state = {
   adminCheckError: "",
   cases: [],
   selectedCase: null,
+  editor: null,
   thumbnail: null,
   images: [],
   activeDraftKey: "",
@@ -106,6 +107,20 @@ const sanitizeHtml = (html = "") => {
   return template.innerHTML;
 };
 
+const getEditorHtml = () => state.editor?.getHTML() || $("[data-rich-editor]")?.innerHTML || DEFAULT_EDITOR_HTML;
+const setEditorHtml = (html) => {
+  if (state.editor) state.editor.setHTML(html || DEFAULT_EDITOR_HTML);
+  else if ($("[data-rich-editor]")) $("[data-rich-editor]").innerHTML = html || DEFAULT_EDITOR_HTML;
+};
+const focusEditor = () => state.editor?.focus() || $("[data-rich-editor]")?.focus();
+
+const initializeRichEditor = () => {
+  const element = $("[data-rich-editor]");
+  if (!element || !window.IFOREST_TIPTAP?.createEditor) return;
+  state.editor?.destroy();
+  state.editor = window.IFOREST_TIPTAP.createEditor(element, saveDraft);
+};
+
 const formatDate = (value) => {
   if (!value) return "-";
   return String(value).slice(0, 10);
@@ -144,7 +159,7 @@ const getDraftPayload = () => {
     cardDescription: form.elements.cardDescription.value || "",
     status: form.elements.status.value || "published",
     sourceUrl: form.elements.sourceUrl.value || "",
-    contentHtml: $("[data-rich-editor]")?.innerHTML || DEFAULT_EDITOR_HTML,
+    contentHtml: getEditorHtml(),
     thumbnail: state.thumbnail,
     images: state.images,
     savedAt: new Date().toISOString()
@@ -242,7 +257,7 @@ const applyDraft = (draft) => {
   form.elements.sourceUrl.value = draft.sourceUrl || "";
   state.thumbnail = draft.thumbnail || null;
   state.images = Array.isArray(draft.images) ? draft.images : [];
-  $("[data-rich-editor]").innerHTML = draft.contentHtml || DEFAULT_EDITOR_HTML;
+  setEditorHtml(draft.contentHtml || DEFAULT_EDITOR_HTML);
   renderThumbnail();
   renderImages();
   updateDraftStatus(draft);
@@ -274,6 +289,7 @@ const initialize = async () => {
     state.user = session?.user || null;
     renderAuthState();
   });
+  initializeRichEditor();
   bindEvents();
   renderAuthState();
 };
@@ -316,8 +332,6 @@ const bindEvents = () => {
   $("[data-case-form]")?.addEventListener("submit", handleSave);
   $("[data-case-form]")?.addEventListener("input", saveDraft);
   $("[data-case-form]")?.addEventListener("change", saveDraft);
-  $("[data-rich-editor]")?.addEventListener("input", saveDraft);
-  $("[data-rich-editor]")?.addEventListener("blur", saveDraft);
   $("[data-thumbnail-input]")?.addEventListener("change", (event) => uploadThumbnail(event.target.files?.[0]));
   $("[data-image-input]")?.addEventListener("change", (event) => uploadContentImages([...event.target.files]));
   $$(".admin-file-drop").forEach((drop) => {
@@ -337,21 +351,21 @@ const bindEvents = () => {
       uploadContentImages(files);
     });
   });
-  $$("[data-command]").forEach((button) => {
+  $$("[data-editor-action]").forEach((button) => {
     button.addEventListener("click", () => {
-      document.execCommand(button.dataset.command, false, button.dataset.value || null);
-      $("[data-rich-editor]")?.focus();
+      state.editor?.run(button.dataset.editorAction);
+      focusEditor();
       saveDraft();
     });
   });
   $("[data-insert-hr]")?.addEventListener("click", () => {
-    document.execCommand("insertHorizontalRule");
+    state.editor?.run("horizontalRule");
     saveDraft();
   });
   $("[data-insert-link]")?.addEventListener("click", () => {
     const url = window.prompt("연결할 URL을 입력해 주세요.");
     if (url && /^https:\/\//.test(url)) {
-      document.execCommand("createLink", false, url);
+      state.editor?.addLink(url);
       saveDraft();
     }
   });
@@ -631,7 +645,7 @@ const resetForm = () => {
     form.elements.id.value = "";
     form.elements.status.value = "published";
   }
-  $("[data-rich-editor]").innerHTML = DEFAULT_EDITOR_HTML;
+  setEditorHtml(DEFAULT_EDITOR_HTML);
   renderThumbnail();
   renderImages();
   updateDraftStatus(null);
@@ -648,7 +662,7 @@ const fillForm = (item) => {
   form.elements.cardDescription.value = item.card_description || "";
   form.elements.status.value = item.status || "published";
   form.elements.sourceUrl.value = item.source_url || "";
-  $("[data-rich-editor]").innerHTML = item.content_html || "<p></p>";
+  setEditorHtml(item.content_html || "<p></p>");
   renderThumbnail();
   renderImages();
 };
@@ -666,7 +680,7 @@ const collectPayload = () => {
     card_description: String(data.get("cardDescription") || "").trim(),
     summary: String(data.get("cardDescription") || "").trim(),
     thumbnail_url: state.thumbnail?.url || "",
-    content_html: sanitizeHtml($("[data-rich-editor]").innerHTML),
+    content_html: sanitizeHtml(getEditorHtml()),
     source_url: data.get("sourceUrl"),
     status,
     published_at: status === "published" ? (state.selectedCase?.published_at || now.slice(0, 10)) : null,
@@ -839,7 +853,7 @@ const renderImages = () => {
   $$("[data-insert-image]", list).forEach((button) => {
     button.addEventListener("click", () => {
       const image = state.images[Number(button.dataset.insertImage)];
-      document.execCommand("insertHTML", false, `<figure><img src="${image.url}" alt="${image.alt || ""}" loading="lazy"><figcaption>${image.alt || ""}</figcaption></figure>`);
+      state.editor?.addImage(image);
     });
   });
   $$("[data-remove-image]", list).forEach((button) => {
