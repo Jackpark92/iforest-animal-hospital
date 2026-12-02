@@ -15,9 +15,10 @@ Deno.serve(async (request) => {
     const { data: auth, error: authError } = await userClient.auth.getUser();
     if (authError || !auth.user) throw new Error('Invalid user session.');
 
+    const { data: isAdmin, error: adminError } = await userClient.rpc('is_content_admin');
+    if (adminError || !isAdmin) return Response.json({ error: 'Administrator access is required.' }, { status: 403, headers: corsHeaders });
+
     const service = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-    const { data: admin, error: adminError } = await service.from('content_admins').select('user_id').eq('user_id', auth.user.id).maybeSingle();
-    if (adminError || !admin) return Response.json({ error: 'Administrator access is required.' }, { status: 403, headers: corsHeaders });
 
     const hookUrl = Deno.env.get('VERCEL_PREVIEW_DEPLOY_HOOK_URL');
     if (!hookUrl) return Response.json({ error: 'Preview Deploy Hook is not configured.' }, { status: 503, headers: corsHeaders });
