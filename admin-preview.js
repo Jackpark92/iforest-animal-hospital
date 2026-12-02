@@ -1,122 +1,218 @@
 const previewConfig = window.IFOREST_PREVIEW_CMS_CONFIG || { mode: 'missing' };
-const previewState = { posts: [], editingId: null, filters: { type: '', status: '' } };
+const previewState = { client: null, user: null, posts: [], categories: [], editingId: null, featuredMedia: null, filters: { type: '', status: '' } };
 const previewStoreKey = 'iforest-cms-preview-posts';
 const previewSessionKey = 'iforest-cms-preview-session';
 const previewDraftKey = 'iforest-cms-preview-draft';
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const escapeText = (value = '') => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
-
-const seedPosts = () => ([
-  { id: 'mock-health-1', contentType: 'health_info', title: '강아지 정기 건강검진 안내', excerpt: '건강 상태에 따른 정기 검진의 중요성', content: '모의 건강정보 본문', status: 'draft', updatedAt: new Date().toISOString() },
-  { id: 'mock-case-1', contentType: 'treatment_case', title: '고양이 만성신장병 진단과 관리', excerpt: '혈액검사와 초음파를 통한 평가', content: '모의 치료사례 본문', status: 'private', updatedAt: new Date().toISOString() }
-]);
-
+const slugify = (value) => String(value || '').trim().toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 90);
 const statusLabel = (status) => ({ draft: '임시저장', private: '비공개', published: '발행' }[status] || status);
 const typeLabel = (type) => type === 'health_info' ? '건강정보' : '치료사례';
-const readPosts = () => {
-  try { return JSON.parse(localStorage.getItem(previewStoreKey)) || seedPosts(); } catch { return seedPosts(); }
-};
-const savePosts = () => localStorage.setItem(previewStoreKey, JSON.stringify(previewState.posts));
 const setVisible = (selector, visible) => { const element = $(selector); if (element) element.hidden = !visible; };
-const setView = (view) => {
-  setVisible('[data-preview-list]', view === 'list');
-  setVisible('[data-preview-editor]', view === 'editor');
+const setMessage = (text = '', error = false) => { const target = $('[data-preview-message]'); if (target) { target.textContent = text; target.classList.toggle('error', error); } };
+const setView = (view) => { setVisible('[data-preview-list]', view === 'list'); setVisible('[data-preview-editor]', view === 'editor'); };
+
+const seedPosts = () => ([
+  { id: 'mock-health-1', content_type: 'health_info', title: '강아지 정기 건강검진 안내', excerpt: '건강 상태에 따른 정기 검진의 중요성', content_text: '모의 건강정보 본문', status: 'draft', updated_at: new Date().toISOString() },
+  { id: 'mock-case-1', content_type: 'treatment_case', title: '고양이 만성신장병 진단과 관리', excerpt: '혈액검사와 초음파를 통한 평가', content_text: '모의 치료사례 본문', status: 'private', updated_at: new Date().toISOString() }
+]);
+const isMock = () => previewConfig.mode === 'mock';
+const readMockPosts = () => { try { return JSON.parse(localStorage.getItem(previewStoreKey)) || seedPosts(); } catch { return seedPosts(); } };
+const saveMockPosts = () => localStorage.setItem(previewStoreKey, JSON.stringify(previewState.posts));
+const plainTextToHtml = (text = '') => `<p>${escapeText(text).replaceAll('\n', '<br>')}</p>`;
+const makeContentJson = (text = '') => ({ type: 'doc', content: [{ type: 'paragraph', content: text ? [{ type: 'text', text }] : [] }] });
+
+const renderCategories = () => {
+  const select = $('[data-preview-category]');
+  if (!select) return;
+  const type = $('[data-preview-content-type]')?.value;
+  const current = select.value;
+  const categories = previewState.categories.filter((entry) => entry.content_type === type && entry.is_active !== false);
+  select.innerHTML = '<option value="">미분류</option>' + categories.map((entry) => `<option value="${entry.id}">${escapeText(entry.name)}</option>`).join('');
+  select.value = categories.some((entry) => entry.id === current) ? current : '';
 };
 
 const renderList = () => {
   const container = $('[data-preview-list-items]');
   if (!container) return;
-  const posts = previewState.posts.filter((post) => (!previewState.filters.type || post.contentType === previewState.filters.type) && (!previewState.filters.status || post.status === previewState.filters.status));
-  container.innerHTML = posts.map((post) => `<article class="admin-case-item"><div><strong>${escapeText(post.title)}</strong><small>${typeLabel(post.contentType)} · ${statusLabel(post.status)}</small></div><small>${new Date(post.updatedAt).toLocaleString('ko-KR')}</small><button type="button" data-preview-edit="${post.id}">수정</button></article>`).join('') || '<p class="admin-empty">표시할 모의 콘텐츠가 없습니다.</p>';
+  const posts = previewState.posts.filter((post) => (!previewState.filters.type || post.content_type === previewState.filters.type) && (!previewState.filters.status || post.status === previewState.filters.status));
+  container.innerHTML = posts.map((post) => `<article class="admin-case-item"><div><strong>${escapeText(post.title)}</strong><small>${typeLabel(post.content_type)} · ${statusLabel(post.status)}</small></div><small>${new Date(post.updated_at || post.created_at).toLocaleString('ko-KR')}</small><button type="button" data-preview-edit="${post.id}">수정</button></article>`).join('') || '<p class="admin-empty">표시할 콘텐츠가 없습니다.</p>';
   $$('[data-preview-edit]', container).forEach((button) => button.addEventListener('click', () => openEditor(button.dataset.previewEdit)));
+};
+
+const loadRemoteData = async () => {
+  const [{ data: posts, error: postsError }, { data: categories, error: categoriesError }] = await Promise.all([
+    previewState.client.from('posts').select('*, category:categories(id,name,content_type)').order('updated_at', { ascending: false }),
+    previewState.client.from('categories').select('*').order('sort_order', { ascending: true })
+  ]);
+  if (postsError || categoriesError) throw new Error(postsError?.message || categoriesError?.message || 'CMS 데이터를 불러오지 못했습니다.');
+  previewState.posts = posts || [];
+  previewState.categories = categories || [];
 };
 
 const writeDraft = () => {
   const form = $('[data-preview-editor]');
   if (!form || form.hidden) return;
   const draft = Object.fromEntries(new FormData(form));
+  draft.featuredMedia = previewState.featuredMedia;
   localStorage.setItem(previewDraftKey, JSON.stringify(draft));
-  $('[data-preview-draft-status]').textContent = '브라우저에 임시 저장됨';
+  $('[data-preview-draft-status]').textContent = '이 브라우저에 임시 저장됨';
 };
+const clearDraft = () => localStorage.removeItem(previewDraftKey);
 
 const openEditor = (id = '') => {
   previewState.editingId = id || null;
+  previewState.featuredMedia = null;
   const form = $('[data-preview-editor]');
   form.reset();
   const post = previewState.posts.find((entry) => entry.id === id);
   const draft = !post && localStorage.getItem(previewDraftKey);
   const data = post || (draft ? JSON.parse(draft) : null);
   if (data) {
-    form.elements.contentType.value = data.contentType || 'health_info';
+    form.elements.contentType.value = data.content_type || data.contentType || 'health_info';
+    renderCategories();
+    form.elements.categoryId.value = data.category_id || data.categoryId || '';
     form.elements.title.value = data.title || '';
     form.elements.excerpt.value = data.excerpt || '';
-    form.elements.content.value = data.content || '';
+    form.elements.content.value = data.content_text || data.content || '';
     form.elements.status.value = data.status || 'draft';
-  }
+    form.elements.imageAlt.value = data.featured_media?.alt_text || data.imageAlt || '';
+    previewState.featuredMedia = data.featuredMedia || null;
+  } else renderCategories();
   $('[data-preview-editor-title]').textContent = post ? '콘텐츠 수정' : '새 콘텐츠 작성';
+  $('[data-preview-delete]').hidden = !post;
+  const publicLink = $('[data-preview-public]');
+  const isPublished = post?.status === 'published';
+  publicLink.hidden = !isPublished;
+  if (isPublished) publicLink.href = `/${post.content_type === 'health_info' ? 'health-info' : 'treatment-cases'}/${encodeURIComponent(post.slug)}/`;
   $('[data-preview-draft-status]').textContent = draft && !post ? '복구한 임시저장본' : '';
   setView('editor');
 };
 
-const saveEditor = (event) => {
+const fileDimensions = (file) => new Promise((resolve, reject) => {
+  const image = new Image();
+  const url = URL.createObjectURL(file);
+  image.onload = () => { URL.revokeObjectURL(url); resolve({ width: image.naturalWidth, height: image.naturalHeight }); };
+  image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('이미지 크기를 읽지 못했습니다.')); };
+  image.src = url;
+});
+const fileHash = async (file) => {
+  const buffer = await file.arrayBuffer();
+  const hash = await crypto.subtle.digest('SHA-256', buffer);
+  return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+};
+const isValidImage = (file) => file && ['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.type) && file.size <= 10 * 1024 * 1024;
+
+const uploadFeaturedImage = async (file) => {
+  if (!isValidImage(file)) throw new Error('대표 이미지는 JPG, PNG, WebP, AVIF 형식의 10MB 이하 파일만 가능합니다.');
+  if (isMock()) { previewState.featuredMedia = { id: `mock-media-${Date.now()}`, alt_text: file.name.replace(/\.[^.]+$/, '') }; $('[data-preview-image-status]').textContent = '모의 이미지가 선택되었습니다.'; return; }
+  const [dimensions, sha256] = await Promise.all([fileDimensions(file), fileHash(file)]);
+  const { data: existingMedia, error: existingMediaError } = await previewState.client.from('media_assets').select('*').eq('sha256', sha256).maybeSingle();
+  if (existingMediaError) throw existingMediaError;
+  if (existingMedia) { previewState.featuredMedia = existingMedia; $('[data-preview-image-status]').textContent = '기존 이미지를 다시 사용합니다.'; return; }
+  const ext = file.name.split('.').pop().toLowerCase();
+  const path = `preview/${previewState.user.id}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
+  const { error: uploadError } = await previewState.client.storage.from('cms-media').upload(path, file, { upsert: false, contentType: file.type, cacheControl: '31536000' });
+  if (uploadError) throw uploadError;
+  const { data: media, error: mediaError } = await previewState.client.from('media_assets').insert({ storage_bucket: 'cms-media', storage_path: path, original_filename: file.name, mime_type: file.type, byte_size: file.size, width: dimensions.width, height: dimensions.height, alt_text: $('[data-preview-editor]').elements.imageAlt.value.trim(), sha256, created_by: previewState.user.id }).select().single();
+  if (mediaError) throw mediaError;
+  previewState.featuredMedia = media;
+  $('[data-preview-image-status]').textContent = '대표 이미지 업로드 완료';
+};
+
+const savePost = async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   const value = Object.fromEntries(new FormData(form));
-  const post = {
-    id: previewState.editingId || `mock-${Date.now()}`,
-    contentType: value.contentType,
-    title: value.title.trim(),
-    excerpt: value.excerpt.trim(),
-    content: value.content.trim(),
-    status: value.status,
-    updatedAt: new Date().toISOString()
-  };
-  if (!post.title) return;
-  const index = previewState.posts.findIndex((entry) => entry.id === post.id);
-  if (index >= 0) previewState.posts[index] = post;
-  else previewState.posts.unshift(post);
-  savePosts();
-  localStorage.removeItem(previewDraftKey);
-  previewState.editingId = null;
-  renderList();
-  setView('list');
+  const title = value.title.trim();
+  if (!title) return;
+  const content = value.content.trim();
+  const now = new Date().toISOString();
+  const previous = previewState.posts.find((entry) => entry.id === previewState.editingId);
+  const payload = { content_type: value.contentType, slug: slugify(previous?.slug || title), category_id: value.categoryId || null, title, excerpt: value.excerpt.trim(), content_json: makeContentJson(content), content_html: plainTextToHtml(content), content_text: content, featured_media_id: previewState.featuredMedia?.id || previous?.featured_media_id || null, status: value.status, published_at: value.status === 'published' ? (previous?.published_at || now) : null, updated_by: previewState.user?.id || null, updated_at: now };
+  try {
+    let saved;
+    if (isMock()) {
+      saved = { ...previous, ...payload, id: previous?.id || `mock-${Date.now()}`, created_at: previous?.created_at || now };
+      const index = previewState.posts.findIndex((entry) => entry.id === saved.id);
+      if (index >= 0) previewState.posts[index] = saved; else previewState.posts.unshift(saved);
+      saveMockPosts();
+    } else {
+      const query = previous ? previewState.client.from('posts').update(payload).eq('id', previous.id) : previewState.client.from('posts').insert({ ...payload, created_by: previewState.user.id });
+      const { data, error } = await query.select().single();
+      if (error) throw error;
+      saved = data;
+      if (previewState.featuredMedia?.id) {
+        const { error: altError } = await previewState.client.from('media_assets').update({ alt_text: value.imageAlt.trim() }).eq('id', previewState.featuredMedia.id);
+        if (altError) throw altError;
+        const { error: linkError } = await previewState.client.from('post_media').upsert({ post_id: saved.id, media_id: previewState.featuredMedia.id, role: 'featured', alt_text: value.imageAlt.trim(), sort_order: 0 }, { onConflict: 'post_id,media_id,role' });
+        if (linkError) throw linkError;
+      }
+      const { data: latestRevision } = await previewState.client.from('post_revisions').select('revision_number').eq('post_id', saved.id).order('revision_number', { ascending: false }).limit(1).maybeSingle();
+      await previewState.client.from('post_revisions').insert({ post_id: saved.id, revision_number: (latestRevision?.revision_number || 0) + 1, snapshot: { ...payload, id: saved.id }, change_summary: previous ? 'Preview CMS 수정' : 'Preview CMS 작성', created_by: previewState.user.id });
+      await loadRemoteData();
+    }
+    clearDraft(); previewState.editingId = null; renderList(); setView('list'); setMessage(value.status === 'published' ? '발행 상태로 저장되었습니다. 정적 공개 페이지는 다음 배포 단계에서 생성됩니다.' : '저장되었습니다.');
+  } catch (error) { setMessage(`저장 실패: ${error.message}`, true); }
 };
 
-const boot = () => {
+const deletePost = async () => {
+  const post = previewState.posts.find((entry) => entry.id === previewState.editingId);
+  if (!post || !confirm('이 글을 삭제하시겠습니까?')) return;
+  try {
+    if (isMock()) { previewState.posts = previewState.posts.filter((entry) => entry.id !== post.id); saveMockPosts(); }
+    else { const { error } = await previewState.client.from('posts').delete().eq('id', post.id); if (error) throw error; await loadRemoteData(); }
+    clearDraft(); previewState.editingId = null; renderList(); setView('list'); setMessage('삭제되었습니다.');
+  } catch (error) { setMessage(`삭제 실패: ${error.message}`, true); }
+};
+
+const showDashboard = async () => {
+  try { if (isMock()) previewState.posts = readMockPosts(); else await loadRemoteData(); setVisible('[data-preview-dashboard]', true); setView('list'); renderList(); }
+  catch (error) { setVisible('[data-preview-missing]', true); $('[data-preview-missing-text]').textContent = `Preview CMS 데이터를 불러오지 못했습니다: ${error.message}`; }
+};
+const logout = async () => { if (isMock()) sessionStorage.removeItem(previewSessionKey); else await previewState.client.auth.signOut(); location.reload(); };
+
+const boot = async () => {
   setVisible('[data-preview-loading]', false);
-  if (previewConfig.mode === 'missing') {
-    setVisible('[data-preview-missing]', true);
-    return;
+  if (previewConfig.mode === 'missing') { setVisible('[data-preview-missing]', true); return; }
+  if (isMock()) {
+    $('[data-preview-mode]').textContent = '모의 데이터 · 운영 Supabase 미연결';
+    $('[data-preview-login-copy]').textContent = '모의 로그인입니다. 입력값은 저장하거나 전송하지 않습니다.';
+    $('[data-preview-login-button]').textContent = '모의 로그인';
+    if (sessionStorage.getItem(previewSessionKey)) await showDashboard(); else setVisible('[data-preview-login]', true);
+  } else {
+    if (!window.supabase?.createClient) { setVisible('[data-preview-missing]', true); $('[data-preview-missing-text]').textContent = 'Supabase 클라이언트를 불러오지 못했습니다.'; return; }
+    previewState.client = window.supabase.createClient(previewConfig.supabaseUrl, previewConfig.supabasePublishableKey);
+    $('[data-preview-mode]').textContent = 'Preview Supabase 연결';
+    const { data } = await previewState.client.auth.getSession();
+    previewState.user = data.session?.user || null;
+    if (previewState.user) {
+      const { data: admin, error } = await previewState.client.from('content_admins').select('user_id').eq('user_id', previewState.user.id).maybeSingle();
+      if (error || !admin) { await previewState.client.auth.signOut(); setVisible('[data-preview-login]', true); $('[data-preview-login-message]').textContent = '이 계정에는 Preview CMS 관리자 권한이 없습니다.'; }
+      else await showDashboard();
+    } else setVisible('[data-preview-login]', true);
   }
-  if (previewConfig.mode !== 'mock') {
-    setVisible('[data-preview-missing]', true);
-    $('[data-preview-missing] p').textContent = 'Preview Supabase 연결은 준비됐지만 실제 CMS 연결 기능은 아직 활성화되지 않았습니다. 운영 Supabase로 대체 연결하지 않습니다.';
-    return;
-  }
-  previewState.posts = readPosts();
-  if (!sessionStorage.getItem(previewSessionKey)) setVisible('[data-preview-login]', true);
-  else {
-    setVisible('[data-preview-dashboard]', true);
-    setView('list');
-    renderList();
-  }
-  $('[data-preview-mode]').textContent = '모의 데이터 · 운영 Supabase 미연결';
-  $('[data-preview-login-form]')?.addEventListener('submit', (event) => {
-    event.preventDefault();
-    sessionStorage.setItem(previewSessionKey, 'mock');
-    setVisible('[data-preview-login]', false);
-    setVisible('[data-preview-dashboard]', true);
-    setView('list');
-    renderList();
+  $('[data-preview-login-form]').addEventListener('submit', async (event) => {
+    event.preventDefault(); const form = new FormData(event.currentTarget);
+    if (isMock()) { sessionStorage.setItem(previewSessionKey, 'mock'); setVisible('[data-preview-login]', false); await showDashboard(); return; }
+    const { data, error } = await previewState.client.auth.signInWithPassword({ email: form.get('email'), password: form.get('password') });
+    if (error) { $('[data-preview-login-message]').textContent = `로그인 실패: ${error.message}`; return; }
+    previewState.user = data.user;
+    const { data: admin } = await previewState.client.from('content_admins').select('user_id').eq('user_id', data.user.id).maybeSingle();
+    if (!admin) { await previewState.client.auth.signOut(); $('[data-preview-login-message]').textContent = '이 계정에는 Preview CMS 관리자 권한이 없습니다.'; return; }
+    setVisible('[data-preview-login]', false); await showDashboard();
   });
   $$('[data-preview-new]').forEach((button) => button.addEventListener('click', () => openEditor()));
-  $('[data-preview-cancel]')?.addEventListener('click', () => { renderList(); setView('list'); });
-  $('[data-preview-editor]')?.addEventListener('submit', saveEditor);
-  $('[data-preview-editor]')?.addEventListener('input', writeDraft);
-  $('[data-preview-type-filter]')?.addEventListener('change', (event) => { previewState.filters.type = event.target.value; renderList(); });
-  $('[data-preview-status-filter]')?.addEventListener('change', (event) => { previewState.filters.status = event.target.value; renderList(); });
-  $('[data-preview-logout]')?.addEventListener('click', () => { sessionStorage.removeItem(previewSessionKey); location.reload(); });
+  $('[data-preview-cancel]').addEventListener('click', () => { renderList(); setView('list'); });
+  $('[data-preview-editor]').addEventListener('submit', savePost);
+  $('[data-preview-editor]').addEventListener('input', writeDraft);
+  $('[data-preview-content-type]').addEventListener('change', renderCategories);
+  $('[data-preview-image-input]').addEventListener('change', async (event) => { try { await uploadFeaturedImage(event.target.files?.[0]); } catch (error) { $('[data-preview-image-status]').textContent = error.message; } });
+  $('[data-preview-delete]').addEventListener('click', deletePost);
+  $('[data-preview-type-filter]').addEventListener('change', (event) => { previewState.filters.type = event.target.value; renderList(); });
+  $('[data-preview-status-filter]').addEventListener('change', (event) => { previewState.filters.status = event.target.value; renderList(); });
+  $('[data-preview-logout]').addEventListener('click', logout);
 };
 
 boot();

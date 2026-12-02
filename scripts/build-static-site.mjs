@@ -64,7 +64,14 @@ async function copyExistingPublicFiles() {
 async function configurePreviewAdmin() {
   if (!isPreviewBuild) return;
   const hasPreviewSupabase = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_PUBLISHABLE_KEY);
-  const mode = process.env.CMS_PREVIEW_MOCK === 'true' ? 'mock' : (hasPreviewSupabase ? 'supabase_pending' : 'missing');
+  if (hasPreviewSupabase) {
+    const sourceConfig = await readFile(join(root, 'admin-config.js'), 'utf8');
+    const productionUrl = sourceConfig.match(/supabaseUrl:\s*["']([^"']+)["']/)?.[1];
+    if (productionUrl && process.env.SUPABASE_URL.replace(/\/$/, '') === productionUrl.replace(/\/$/, '')) {
+      throw new Error('Preview build refused: SUPABASE_URL must not point to the production administrator project.');
+    }
+  }
+  const mode = process.env.CMS_PREVIEW_MOCK === 'true' ? 'mock' : (hasPreviewSupabase ? 'supabase' : 'missing');
   const config = {
     mode,
     supabaseUrl: hasPreviewSupabase ? process.env.SUPABASE_URL : '',
