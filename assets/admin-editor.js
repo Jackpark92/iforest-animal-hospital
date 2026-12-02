@@ -26235,6 +26235,8 @@ ${prefix}
     });
     return {
       getHTML: () => editor.getHTML(),
+      getJSON: () => editor.getJSON(),
+      getText: () => editor.getText(),
       setHTML: (html) => editor.commands.setContent(html || "<p></p>", { emitUpdate: false }),
       focus: () => editor.commands.focus(),
       destroy: () => editor.destroy(),

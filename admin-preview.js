@@ -1,5 +1,5 @@
 const previewConfig = window.IFOREST_PREVIEW_CMS_CONFIG || { mode: 'missing' };
-const previewState = { client: null, user: null, posts: [], categories: [], editingId: null, featuredMedia: null, filters: { type: '', status: '' } };
+const previewState = { client: null, user: null, posts: [], categories: [], editingId: null, featuredMedia: null, bodyMedia: [], editor: null, filters: { type: '', status: '' } };
 const previewStoreKey = 'iforest-cms-preview-posts';
 const previewSessionKey = 'iforest-cms-preview-session';
 const previewDraftKey = 'iforest-cms-preview-draft';
@@ -22,6 +22,16 @@ const readMockPosts = () => { try { return JSON.parse(localStorage.getItem(previ
 const saveMockPosts = () => localStorage.setItem(previewStoreKey, JSON.stringify(previewState.posts));
 const plainTextToHtml = (text = '') => `<p>${escapeText(text).replaceAll('\n', '<br>')}</p>`;
 const makeContentJson = (text = '') => ({ type: 'doc', content: [{ type: 'paragraph', content: text ? [{ type: 'text', text }] : [] }] });
+const getEditorHtml = () => previewState.editor?.getHTML() || '<p></p>';
+const getEditorJson = () => previewState.editor?.getJSON() || makeContentJson('');
+const getEditorText = () => previewState.editor?.getText() || '';
+const setEditorHtml = (html) => previewState.editor?.setHTML(html || '<p></p>');
+const initializeEditor = () => {
+  const element = $('[data-preview-rich-editor]');
+  if (!element || !window.IFOREST_TIPTAP?.createEditor) throw new Error('본문 편집기를 불러오지 못했습니다.');
+  previewState.editor?.destroy();
+  previewState.editor = window.IFOREST_TIPTAP.createEditor(element, writeDraft);
+};
 
 const renderCategories = () => {
   const select = $('[data-preview-category]');
@@ -55,6 +65,8 @@ const writeDraft = () => {
   const form = $('[data-preview-editor]');
   if (!form || form.hidden) return;
   const draft = Object.fromEntries(new FormData(form));
+  draft.contentHtml = getEditorHtml();
+  draft.bodyMedia = previewState.bodyMedia;
   draft.featuredMedia = previewState.featuredMedia;
   localStorage.setItem(previewDraftKey, JSON.stringify(draft));
   $('[data-preview-draft-status]').textContent = '이 브라우저에 임시 저장됨';
@@ -64,6 +76,7 @@ const clearDraft = () => localStorage.removeItem(previewDraftKey);
 const openEditor = (id = '') => {
   previewState.editingId = id || null;
   previewState.featuredMedia = null;
+  previewState.bodyMedia = [];
   const form = $('[data-preview-editor]');
   form.reset();
   const post = previewState.posts.find((entry) => entry.id === id);
@@ -75,11 +88,12 @@ const openEditor = (id = '') => {
     form.elements.categoryId.value = data.category_id || data.categoryId || '';
     form.elements.title.value = data.title || '';
     form.elements.excerpt.value = data.excerpt || '';
-    form.elements.content.value = data.content_text || data.content || '';
+    setEditorHtml(data.content_html || data.contentHtml || plainTextToHtml(data.content_text || data.content || ''));
     form.elements.status.value = data.status || 'draft';
     form.elements.imageAlt.value = data.featured_media?.alt_text || data.imageAlt || '';
     previewState.featuredMedia = data.featuredMedia || null;
-  } else renderCategories();
+    previewState.bodyMedia = data.bodyMedia || [];
+  } else { renderCategories(); setEditorHtml('<p></p>'); }
   $('[data-preview-editor-title]').textContent = post ? '콘텐츠 수정' : '새 콘텐츠 작성';
   $('[data-preview-delete]').hidden = !post;
   const publicLink = $('[data-preview-public]');
@@ -121,16 +135,45 @@ const uploadFeaturedImage = async (file) => {
   $('[data-preview-image-status]').textContent = '대표 이미지 업로드 완료';
 };
 
+const uploadBodyImage = async (file) => {
+  const alt = $('[data-preview-editor]').elements.bodyImageAlt.value.trim();
+  if (!isValidImage(file)) throw new Error('본문 이미지는 JPG, PNG, WebP, AVIF 형식의 10MB 이하 파일만 가능합니다.');
+  if (isMock()) {
+    const image = { id: `mock-body-${Date.now()}`, alt_text: alt || file.name, url: `https://example.invalid/${encodeURIComponent(file.name)}` };
+    previewState.bodyMedia.push(image); previewState.editor.addImage({ src: image.url, alt: image.alt_text });
+    $('[data-preview-body-image-status]').textContent = '모의 본문 이미지가 삽입되었습니다.'; return;
+  }
+  const [dimensions, sha256] = await Promise.all([fileDimensions(file), fileHash(file)]);
+  let media;
+  const { data: existingMedia, error: existingError } = await previewState.client.from('media_assets').select('*').eq('sha256', sha256).maybeSingle();
+  if (existingError) throw existingError;
+  if (existingMedia) media = existingMedia;
+  else {
+    const ext = file.name.split('.').pop().toLowerCase();
+    const path = `preview/${previewState.user.id}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
+    const { error: uploadError } = await previewState.client.storage.from('cms-media').upload(path, file, { upsert: false, contentType: file.type, cacheControl: '31536000' });
+    if (uploadError) throw uploadError;
+    const { data, error } = await previewState.client.from('media_assets').insert({ storage_bucket: 'cms-media', storage_path: path, original_filename: file.name, mime_type: file.type, byte_size: file.size, width: dimensions.width, height: dimensions.height, alt_text: alt, sha256, created_by: previewState.user.id }).select().single();
+    if (error) throw error;
+    media = data;
+  }
+  const { data: publicUrl } = previewState.client.storage.from(media.storage_bucket).getPublicUrl(media.storage_path);
+  previewState.bodyMedia.push({ ...media, alt_text: alt || media.alt_text, url: publicUrl.publicUrl });
+  previewState.editor.addImage({ src: publicUrl.publicUrl, alt: alt || media.alt_text });
+  $('[data-preview-body-image-status]').textContent = '본문 이미지 업로드 및 삽입 완료';
+};
+
 const savePost = async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   const value = Object.fromEntries(new FormData(form));
   const title = value.title.trim();
   if (!title) return;
-  const content = value.content.trim();
+  const contentHtml = getEditorHtml();
+  const content = getEditorText().trim();
   const now = new Date().toISOString();
   const previous = previewState.posts.find((entry) => entry.id === previewState.editingId);
-  const payload = { content_type: value.contentType, slug: slugify(previous?.slug || title), category_id: value.categoryId || null, title, excerpt: value.excerpt.trim(), content_json: makeContentJson(content), content_html: plainTextToHtml(content), content_text: content, featured_media_id: previewState.featuredMedia?.id || previous?.featured_media_id || null, status: value.status, published_at: value.status === 'published' ? (previous?.published_at || now) : null, updated_by: previewState.user?.id || null, updated_at: now };
+  const payload = { content_type: value.contentType, slug: slugify(previous?.slug || title), category_id: value.categoryId || null, title, excerpt: value.excerpt.trim(), content_json: getEditorJson(), content_html: contentHtml, content_text: content, featured_media_id: previewState.featuredMedia?.id || previous?.featured_media_id || null, status: value.status, published_at: value.status === 'published' ? (previous?.published_at || now) : null, updated_by: previewState.user?.id || null, updated_at: now };
   try {
     let saved;
     if (isMock()) {
@@ -149,11 +192,20 @@ const savePost = async (event) => {
         const { error: linkError } = await previewState.client.from('post_media').upsert({ post_id: saved.id, media_id: previewState.featuredMedia.id, role: 'featured', alt_text: value.imageAlt.trim(), sort_order: 0 }, { onConflict: 'post_id,media_id,role' });
         if (linkError) throw linkError;
       }
+      for (const image of previewState.bodyMedia) {
+        if (!image.id) continue;
+        const { error: imageLinkError } = await previewState.client.from('post_media').upsert({ post_id: saved.id, media_id: image.id, role: 'body', alt_text: image.alt_text || '', sort_order: previewState.bodyMedia.indexOf(image) + 1 }, { onConflict: 'post_id,media_id,role' });
+        if (imageLinkError) throw imageLinkError;
+      }
       const { data: latestRevision } = await previewState.client.from('post_revisions').select('revision_number').eq('post_id', saved.id).order('revision_number', { ascending: false }).limit(1).maybeSingle();
       await previewState.client.from('post_revisions').insert({ post_id: saved.id, revision_number: (latestRevision?.revision_number || 0) + 1, snapshot: { ...payload, id: saved.id }, change_summary: previous ? 'Preview CMS 수정' : 'Preview CMS 작성', created_by: previewState.user.id });
       await loadRemoteData();
     }
-    clearDraft(); previewState.editingId = null; renderList(); setView('list'); setMessage(value.status === 'published' ? '발행 상태로 저장되었습니다. 정적 공개 페이지는 다음 배포 단계에서 생성됩니다.' : '저장되었습니다.');
+    clearDraft(); previewState.editingId = null; renderList(); setView('list');
+    if (value.status === 'published' && !isMock()) {
+      const { error: publishError } = await previewState.client.functions.invoke('publish-content', { body: { postId: saved.id } });
+      setMessage(publishError ? `발행은 저장됐지만 Preview 배포 요청에 실패했습니다: ${publishError.message}` : '발행 및 Preview 배포를 요청했습니다. 실제 배포 완료 전까지 공개 완료로 표시하지 않습니다.', Boolean(publishError));
+    } else setMessage(value.status === 'published' ? '모의 발행 상태로 저장되었습니다.' : '저장되었습니다.');
   } catch (error) { setMessage(`저장 실패: ${error.message}`, true); }
 };
 
@@ -176,6 +228,7 @@ const logout = async () => { if (isMock()) sessionStorage.removeItem(previewSess
 const boot = async () => {
   setVisible('[data-preview-loading]', false);
   if (previewConfig.mode === 'missing') { setVisible('[data-preview-missing]', true); return; }
+  try { initializeEditor(); } catch (error) { setVisible('[data-preview-missing]', true); $('[data-preview-missing-text]').textContent = error.message; return; }
   if (isMock()) {
     $('[data-preview-mode]').textContent = '모의 데이터 · 운영 Supabase 미연결';
     $('[data-preview-login-copy]').textContent = '모의 로그인입니다. 입력값은 저장하거나 전송하지 않습니다.';
@@ -207,8 +260,11 @@ const boot = async () => {
   $('[data-preview-cancel]').addEventListener('click', () => { renderList(); setView('list'); });
   $('[data-preview-editor]').addEventListener('submit', savePost);
   $('[data-preview-editor]').addEventListener('input', writeDraft);
+  $$('[data-preview-editor-action]').forEach((button) => button.addEventListener('click', () => { previewState.editor.run(button.dataset.previewEditorAction); writeDraft(); }));
+  $('[data-preview-insert-link]').addEventListener('click', () => { const url = prompt('연결할 URL을 입력해 주세요.'); if (url) previewState.editor.addLink(url); });
   $('[data-preview-content-type]').addEventListener('change', renderCategories);
   $('[data-preview-image-input]').addEventListener('change', async (event) => { try { await uploadFeaturedImage(event.target.files?.[0]); } catch (error) { $('[data-preview-image-status]').textContent = error.message; } });
+  $('[data-preview-body-image-input]').addEventListener('change', async (event) => { try { await uploadBodyImage(event.target.files?.[0]); } catch (error) { $('[data-preview-body-image-status]').textContent = error.message; } });
   $('[data-preview-delete]').addEventListener('click', deletePost);
   $('[data-preview-type-filter]').addEventListener('change', (event) => { previewState.filters.type = event.target.value; renderList(); });
   $('[data-preview-status-filter]').addEventListener('change', (event) => { previewState.filters.status = event.target.value; renderList(); });
