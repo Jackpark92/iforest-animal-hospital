@@ -5,7 +5,8 @@
   "scripts": {
     "verify": "node --check script.js && node --check case-archive.js && node --check admin-cases.js && node --check price-data.js && node --check price-page.js && node --check scripts/build-static-site.mjs",
     "build": "node scripts/build-static-site.mjs",
-    "build:admin": "esbuild admin/editor-entry.js --bundle --format=iife --target=es2020 --outfile=assets/admin-editor.js"
+    "build:admin": "esbuild admin/editor-entry.js --bundle --format=iife --target=es2020 --outfile=assets/admin-editor.js",
+    "test:cms-preview": "node scripts/test-cms-preview.mjs"
   },
   "dependencies": {
     "@tiptap/core": "^3.35.1",

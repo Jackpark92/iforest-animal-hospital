@@ -1,6 +1,35 @@
 -- CMS v2 RLS policies. Apply after cms-schema.sql.
 -- This file is additive and leaves existing case CMS policies intact.
 
+-- Policies do not support CREATE IF NOT EXISTS. Dropping only policies owned by
+-- this CMS migration makes the script safe to re-run in the Preview project.
+drop policy if exists "Content admins can read admin roles" on public.content_admins;
+drop policy if exists "Content admins can manage admin roles" on public.content_admins;
+drop policy if exists "Active categories are public" on public.categories;
+drop policy if exists "Content admins manage categories" on public.categories;
+drop policy if exists "Tags are public" on public.tags;
+drop policy if exists "Content admins manage tags" on public.tags;
+drop policy if exists "Published posts are public" on public.posts;
+drop policy if exists "Content admins manage posts" on public.posts;
+drop policy if exists "Published post tags are public" on public.post_tags;
+drop policy if exists "Content admins manage post tags" on public.post_tags;
+drop policy if exists "Published post media is public" on public.post_media;
+drop policy if exists "Content admins manage post media" on public.post_media;
+drop policy if exists "Published media metadata is public" on public.media_assets;
+drop policy if exists "Content admins manage media metadata" on public.media_assets;
+drop policy if exists "Content admins manage revisions" on public.post_revisions;
+drop policy if exists "Content admins manage legacy maps" on public.legacy_case_mappings;
+drop policy if exists "Content admins manage migration batches" on public.migration_batches;
+drop policy if exists "Content admins manage migration items" on public.migration_items;
+drop policy if exists "Content admins manage deployment jobs" on public.deployment_jobs;
+drop policy if exists "Content admins manage webhook events" on public.webhook_events;
+drop policy if exists "Content admins read publication state" on public.publication_state;
+drop policy if exists "Content admins manage publication state" on public.publication_state;
+drop policy if exists "Public can read CMS media" on storage.objects;
+drop policy if exists "Content admins upload CMS media" on storage.objects;
+drop policy if exists "Content admins update CMS media" on storage.objects;
+drop policy if exists "Content admins delete CMS media" on storage.objects;
+
 create or replace function public.is_content_admin()
 returns boolean
 language sql
