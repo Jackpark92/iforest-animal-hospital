@@ -209,12 +209,47 @@ const savePost = async (event) => {
   } catch (error) { setMessage(`저장 실패: ${error.message}`, true); }
 };
 
+const getPostMedia = async (postId) => {
+  const { data: links, error: linksError } = await previewState.client
+    .from('post_media')
+    .select('media:media_assets(id, storage_bucket, storage_path)')
+    .eq('post_id', postId);
+  if (linksError) throw linksError;
+
+  const assetsById = new Map((links || []).map((link) => link.media).filter(Boolean).map((asset) => [asset.id, asset]));
+  const media = Array.from(assetsById.values());
+  return media;
+};
+
+const cleanupUnusedMedia = async (media) => {
+  for (const asset of media) {
+    const [{ count: linkedCount, error: linkedError }, { count: featuredCount, error: featuredError }] = await Promise.all([
+      previewState.client.from('post_media').select('id', { count: 'exact', head: true }).eq('media_id', asset.id),
+      previewState.client.from('posts').select('id', { count: 'exact', head: true }).eq('featured_media_id', asset.id),
+    ]);
+    if (linkedError) throw linkedError;
+    if (featuredError) throw featuredError;
+    if (linkedCount || featuredCount) continue;
+
+    const { error: storageError } = await previewState.client.storage.from(asset.storage_bucket).remove([asset.storage_path]);
+    if (storageError) throw storageError;
+    const { error: mediaError } = await previewState.client.from('media_assets').delete().eq('id', asset.id);
+    if (mediaError) throw mediaError;
+  }
+};
+
 const deletePost = async () => {
   const post = previewState.posts.find((entry) => entry.id === previewState.editingId);
   if (!post || !confirm('이 글을 삭제하시겠습니까?')) return;
   try {
     if (isMock()) { previewState.posts = previewState.posts.filter((entry) => entry.id !== post.id); saveMockPosts(); }
-    else { const { error } = await previewState.client.from('posts').delete().eq('id', post.id); if (error) throw error; await loadRemoteData(); }
+    else {
+      const postMedia = await getPostMedia(post.id);
+      const { error } = await previewState.client.from('posts').delete().eq('id', post.id);
+      if (error) throw error;
+      await cleanupUnusedMedia(postMedia);
+      await loadRemoteData();
+    }
     clearDraft(); previewState.editingId = null; renderList(); setView('list'); setMessage('삭제되었습니다.');
   } catch (error) { setMessage(`삭제 실패: ${error.message}`, true); }
 };
