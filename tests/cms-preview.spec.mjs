@@ -37,7 +37,9 @@ test('관리자 CRUD, 자동 임시저장, 이미지 업로드', async ({ page }
   await page.locator('[data-preview-image-input]').setInputFiles(fixture);
   await page.locator('button[type="submit"]').click();
   await expect(page.locator('[data-preview-list-items]')).toContainText(title);
-  await page.locator('[data-preview-edit]').first().click();
+  const testCard = page.locator('.admin-case-item', { hasText: title });
+  await expect(testCard).toBeVisible();
+  await testCard.locator('[data-preview-edit]').click();
   page.once('dialog', dialog => dialog.accept());
   await page.locator('[data-preview-delete]').click();
   await expect(page.locator('[data-preview-list-items]')).not.toContainText(title);
