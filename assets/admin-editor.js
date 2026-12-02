@@ -26215,7 +26215,7 @@ ${prefix}
     const editor = new Editor({
       element,
       extensions: [
-        src_default2,
+        src_default2.configure({ link: false }),
         src_default3.configure({ allowBase64: false }),
         src_default.configure({ autolink: true, defaultProtocol: "https", openOnClick: false }),
         Table.configure({ resizable: true }),

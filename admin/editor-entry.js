@@ -11,7 +11,7 @@ const createEditor = (element, onUpdate) => {
   const editor = new Editor({
     element,
     extensions: [
-      StarterKit,
+      StarterKit.configure({ link: false }),
       Image.configure({ allowBase64: false }),
       Link.configure({ autolink: true, defaultProtocol: 'https', openOnClick: false }),
       Table.configure({ resizable: true }),
