@@ -6,7 +6,8 @@
     "verify": "node --check script.js && node --check case-archive.js && node --check admin-cases.js && node --check admin-preview.js && node --check price-data.js && node --check price-page.js && node --check scripts/build-static-site.mjs",
     "build": "node scripts/build-static-site.mjs",
     "build:admin": "esbuild admin/editor-entry.js --bundle --format=iife --target=es2020 --outfile=assets/admin-editor.js",
-    "test:cms-preview": "node scripts/test-cms-preview.mjs"
+    "test:cms-preview": "node scripts/test-cms-preview.mjs",
+    "test:cms-preview:e2e": "playwright test"
   },
   "dependencies": {
     "@tiptap/core": "^3.35.1",
@@ -20,5 +21,8 @@
     "@tiptap/starter-kit": "^3.35.1",
     "esbuild": "^0.28.2",
     "sanitize-html": "^2.18.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
   }
 }
