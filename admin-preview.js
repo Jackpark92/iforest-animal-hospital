@@ -231,7 +231,9 @@ const savePost = async (event) => {
     }
     clearDraft(); previewState.editingId = null; renderList(); setView('list');
     if (value.status === 'published' && !isMock()) {
-      const { data: publishData, error: publishError } = await previewState.client.functions.invoke('publish-content', { body: { postId: saved.id } });
+      const { data: { session } } = await previewState.client.auth.getSession();
+      if (!session?.access_token) throw new Error('Preview 관리자 세션이 만료되었습니다. 다시 로그인해 주세요.');
+      const { data: publishData, error: publishError } = await previewState.client.functions.invoke('publish-content', { body: { postId: saved.id }, headers: { Authorization: `Bearer ${session.access_token}` } });
       await loadRemoteData(); renderDeploymentStatus();
       setMessage(publishError ? `발행은 저장됐지만 Preview 배포 요청에 실패했습니다: ${publishError.message}` : `발행 및 Preview 배포를 요청했습니다.${publishData?.status === 'queued' ? ' 현재 배포와 병합됩니다.' : ''} 실제 배포 완료 전까지 공개 완료로 표시하지 않습니다.`, Boolean(publishError));
     } else setMessage(value.status === 'published' ? '모의 발행 상태로 저장되었습니다.' : '저장되었습니다.');
@@ -288,7 +290,9 @@ const retryDeployment = async () => {
   const retry = $('[data-preview-retry-deploy]');
   if (retry) retry.disabled = true;
   try {
-    const { data, error } = await previewState.client.functions.invoke('retry-preview-deployment', { body: {} });
+    const { data: { session } } = await previewState.client.auth.getSession();
+    if (!session?.access_token) throw new Error('Preview 관리자 세션이 만료되었습니다. 다시 로그인해 주세요.');
+    const { data, error } = await previewState.client.functions.invoke('retry-preview-deployment', { body: {}, headers: { Authorization: `Bearer ${session.access_token}` } });
     if (error) throw error;
     await loadRemoteData(); renderDeploymentStatus();
     setMessage(data?.status === 'queued' ? '기존 Preview 배포와 병합했습니다.' : 'Preview 배포를 다시 요청했습니다.');

@@ -197,6 +197,12 @@ declare
   next_revision bigint;
   active_job uuid;
 begin
+  if auth.uid() is null
+    or auth.uid() <> p_requested_by
+    or not public.is_content_admin() then
+    raise exception 'Administrator access is required.' using errcode = '42501';
+  end if;
+
   perform pg_advisory_xact_lock(hashtext('iforest-preview-deployment'));
   update public.publication_state
   set requested_revision = requested_revision + 1, updated_at = now()
@@ -217,8 +223,8 @@ begin
 end;
 $$;
 
-revoke all on function public.queue_preview_deployment(uuid) from public, anon, authenticated;
-grant execute on function public.queue_preview_deployment(uuid) to service_role;
+revoke all on function public.queue_preview_deployment(uuid) from public, anon;
+grant execute on function public.queue_preview_deployment(uuid) to authenticated, service_role;
 
 create or replace function public.start_pending_preview_deployment()
 returns table(job_id uuid, should_trigger boolean, requested_revision bigint)
