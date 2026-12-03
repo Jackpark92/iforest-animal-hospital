@@ -197,9 +197,11 @@ declare
   next_revision bigint;
   active_job uuid;
 begin
-  if auth.uid() is null
+  if auth.role() <> 'service_role' and (
+    auth.uid() is null
     or auth.uid() <> p_requested_by
-    or not public.is_content_admin() then
+    or not public.is_content_admin()
+  ) then
     raise exception 'Administrator access is required.' using errcode = '42501';
   end if;
 
