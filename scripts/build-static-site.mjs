@@ -45,6 +45,10 @@ const normalizedTreatmentCategory = (name = '') => {
   const key = String(name).replace(/[\s·ㆍ]/g, '');
   return treatmentCategoryNames.get(key) || String(name).trim();
 };
+const siteAssetUrl = (path = '') => {
+  if (!path || /^https?:\/\//i.test(path)) return path;
+  return `/${String(path).replace(/^\/+/, '')}`;
+};
 
 const sanitizePublicHtml = (html = '') => sanitizeHtml(html, {
   allowedTags: ['p', 'h2', 'h3', 'h4', 'strong', 'b', 'em', 'i', 'u', 's', 'ul', 'ol', 'li', 'blockquote', 'hr', 'br', 'a', 'img', 'figure', 'figcaption', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'span', 'iframe'],
@@ -152,7 +156,7 @@ async function fetchLegacyTreatmentCases() {
       title: item.title,
       excerpt: item.description || item.summary || item.subtitle || '',
       source_url: item.blogUrl || item.sourceUrl || item.detailUrl || '',
-      thumbnail: item.thumbnail || item.images?.[0]?.src || '',
+      thumbnail: siteAssetUrl(item.thumbnail || item.images?.[0]?.src || ''),
       thumbnail_alt: item.thumbnailAlt || `${item.title} 대표 이미지`,
       category: { name, slug: categorySlug(name) },
       isLegacy: true,
