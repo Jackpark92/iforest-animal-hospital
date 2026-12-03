@@ -90,6 +90,19 @@ Deno.serve(async (request) => {
       await serviceClient.from('publication_state').update({ active_job_id: null, updated_at: now }).eq('singleton', true);
     }
     const { data: latestState } = await serviceClient.from('publication_state').select('*').eq('singleton', true).single();
+    // A second publish can arrive while Vercel builds the first one. Start the
+    // coalesced follow-up immediately rather than waiting for a webhook.
+    if (status === 'succeeded' && Number(latestState?.requested_revision) > Number(latestState?.deployed_revision)) {
+      const { data: pending, error: pendingError } = await serviceClient.rpc('start_pending_preview_deployment').maybeSingle();
+      if (pendingError) throw pendingError;
+      if (pending?.job_id) {
+        const { data: pendingJob, error: pendingJobError } = await serviceClient.from('deployment_jobs').select('*').eq('id', pending.job_id).single();
+        if (pendingJobError) throw pendingJobError;
+        const triggeredJob = await triggerDeployHook(serviceClient, pendingJob);
+        const { data: refreshedState } = await serviceClient.from('publication_state').select('*').eq('singleton', true).single();
+        return Response.json({ state: refreshedState, job: triggeredJob }, { headers: corsHeaders });
+      }
+    }
     return Response.json({ state: latestState, job: updatedJob }, { headers: corsHeaders });
   } catch (error) {
     console.error('Preview deployment synchronization failed:', error);
