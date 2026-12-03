@@ -32,6 +32,10 @@ const getEditorHtml = () => previewState.editor?.getHTML() || '<p></p>';
 const getEditorJson = () => previewState.editor?.getJSON() || makeContentJson('');
 const getEditorText = () => previewState.editor?.getText() || '';
 const setEditorHtml = (html) => previewState.editor?.setHTML(html || '<p></p>');
+const mediaPublicUrl = (media) => {
+  if (!media?.storage_bucket || !media?.storage_path || !previewState.client) return media?.url || '';
+  return previewState.client.storage.from(media.storage_bucket).getPublicUrl(media.storage_path).data.publicUrl;
+};
 const initializeEditor = () => {
   const element = $('[data-preview-rich-editor]');
   if (!element || !window.IFOREST_TIPTAP?.createEditor) throw new Error('본문 편집기를 불러오지 못했습니다.');
@@ -108,7 +112,7 @@ const syncDeploymentStatus = async () => {
 
 const loadRemoteData = async () => {
   const [{ data: posts, error: postsError }, { data: categories, error: categoriesError }, { data: state, error: stateError }, { data: jobs, error: jobsError }] = await Promise.all([
-    previewState.client.from('posts').select('*, category:categories(id,name,content_type)').order('updated_at', { ascending: false }),
+    previewState.client.from('posts').select('*, category:categories(id,name,content_type), featured_media:media_assets!posts_featured_media_id_fkey(id,storage_bucket,storage_path,alt_text)').order('updated_at', { ascending: false }),
     previewState.client.from('categories').select('*').order('sort_order', { ascending: true }),
     previewState.client.from('publication_state').select('requested_revision, deployed_revision, active_job_id').eq('singleton', true).maybeSingle(),
     previewState.client.from('deployment_jobs').select('id, requested_revision, deployed_revision, status, deployment_url, last_error, requested_at, started_at, completed_at').order('requested_at', { ascending: false }).limit(10),
@@ -153,7 +157,8 @@ const openEditor = (id = '') => {
     setEditorHtml(data.content_html || data.contentHtml || plainTextToHtml(data.content_text || data.content || ''));
     form.elements.status.value = data.status || 'draft';
     form.elements.imageAlt.value = data.featured_media?.alt_text || data.imageAlt || '';
-    previewState.featuredMedia = data.featuredMedia || null;
+    const featured = data.featuredMedia || data.featured_media || null;
+    previewState.featuredMedia = featured ? { ...featured, url: mediaPublicUrl(featured) } : null;
     previewState.bodyMedia = data.bodyMedia || [];
   } else { renderCategories(); setEditorHtml('<p></p>'); }
   $('[data-preview-editor-title]').textContent = post ? '콘텐츠 수정' : '새 콘텐츠 작성';
@@ -186,14 +191,14 @@ const uploadFeaturedImage = async (file) => {
   const [dimensions, sha256] = await Promise.all([fileDimensions(file), fileHash(file)]);
   const { data: existingMedia, error: existingMediaError } = await previewState.client.from('media_assets').select('*').eq('sha256', sha256).maybeSingle();
   if (existingMediaError) throw existingMediaError;
-  if (existingMedia) { previewState.featuredMedia = existingMedia; $('[data-preview-image-status]').textContent = '기존 이미지를 다시 사용합니다.'; return; }
+  if (existingMedia) { previewState.featuredMedia = { ...existingMedia, url: mediaPublicUrl(existingMedia) }; $('[data-preview-image-status]').textContent = '기존 이미지를 다시 사용합니다.'; return; }
   const ext = file.name.split('.').pop().toLowerCase();
   const path = `preview/${previewState.user.id}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
   const { error: uploadError } = await previewState.client.storage.from('cms-media').upload(path, file, { upsert: false, contentType: file.type, cacheControl: '31536000' });
   if (uploadError) throw uploadError;
   const { data: media, error: mediaError } = await previewState.client.from('media_assets').insert({ storage_bucket: 'cms-media', storage_path: path, original_filename: file.name, mime_type: file.type, byte_size: file.size, width: dimensions.width, height: dimensions.height, alt_text: $('[data-preview-editor]').elements.imageAlt.value.trim(), sha256, created_by: previewState.user.id }).select().single();
   if (mediaError) throw mediaError;
-  previewState.featuredMedia = media;
+  previewState.featuredMedia = { ...media, url: mediaPublicUrl(media) };
   $('[data-preview-image-status]').textContent = '대표 이미지 업로드 완료';
 };
 
@@ -223,6 +228,23 @@ const uploadBodyImage = async (file) => {
   previewState.bodyMedia.push({ ...media, alt_text: alt || media.alt_text, url: publicUrl.publicUrl });
   previewState.editor.addImage({ src: publicUrl.publicUrl, alt: alt || media.alt_text });
   $('[data-preview-body-image-status]').textContent = '본문 이미지 업로드 및 삽입 완료';
+};
+
+const showDraftPreview = () => {
+  const form = $('[data-preview-editor]');
+  const previewWindow = window.open('', '_blank');
+  if (!previewWindow) { setMessage('브라우저에서 새 탭 열기를 허용해 주세요.', true); return; }
+  const title = form.elements.title.value.trim() || '제목 없는 글';
+  const excerpt = form.elements.excerpt.value.trim();
+  const type = form.elements.contentType.value;
+  const category = form.elements.categoryId.selectedOptions[0]?.textContent || (type === 'health_info' ? '건강정보' : '치료사례');
+  const image = mediaPublicUrl(previewState.featuredMedia);
+  const imageAlt = form.elements.imageAlt.value.trim() || `${title} 대표 이미지`;
+  const stylesheet = new URL('styles.css', window.location.href).href;
+  const content = getEditorHtml().replaceAll('</script', '<\\/script');
+  previewWindow.document.open();
+  previewWindow.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeText(title)} | 미리보기</title><link rel="stylesheet" href="${stylesheet}"></head><body><header class="site-header cms-site-header"><a class="brand" href="#" aria-label="아이숲동물병원"><img src="${new URL('assets/logo-transparent.png', window.location.href).href}" alt="아이숲동물병원 로고"></a></header><main class="cms-post-page"><article><p class="cms-post-category">${escapeText(category)}</p><h1>${escapeText(title)}</h1>${excerpt ? `<p class="cms-post-excerpt">${escapeText(excerpt)}</p>` : ''}<p class="cms-post-author">박종민 원장 DVM, M.S.</p>${image ? `<figure class="cms-featured-image"><img src="${escapeText(image)}" alt="${escapeText(imageAlt)}"></figure>` : ''}<div class="cms-post-content">${content}</div></article></main></body></html>`);
+  previewWindow.document.close();
 };
 
 const savePost = async (event) => {
@@ -384,6 +406,7 @@ const boot = async () => {
   $('[data-preview-editor]').addEventListener('submit', savePost);
   $('[data-preview-editor]').addEventListener('input', writeDraft);
   $$('[data-preview-editor-action]').forEach((button) => button.addEventListener('click', () => { previewState.editor.run(button.dataset.previewEditorAction); writeDraft(); }));
+  $('[data-preview-draft-preview]').addEventListener('click', showDraftPreview);
   $('[data-preview-text-color]').addEventListener('click', () => { const color = prompt('HEX 색상을 입력해 주세요. 예: #1d4f3b'); if (color && !previewState.editor.setTextColor(color.trim())) setMessage('색상은 HEX 형식으로 입력해 주세요.', true); else writeDraft(); });
   $('[data-preview-text-size]').addEventListener('click', () => { const size = prompt('글자 크기를 입력해 주세요. 예: 18'); const value = size ? `${Number.parseInt(size, 10)}px` : ''; if (size && !previewState.editor.setTextSize(value)) setMessage('글자 크기는 12~39 사이의 숫자로 입력해 주세요.', true); else writeDraft(); });
   $('[data-preview-insert-link]').addEventListener('click', () => { const url = prompt('연결할 URL을 입력해 주세요.'); if (url) previewState.editor.addLink(url); });

@@ -34,6 +34,18 @@ const slugPath = (type, slug) => type === 'health_info'
 const categorySlug = (name = '') => String(name).trim().toLowerCase().normalize('NFKC')
   .replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
 
+const treatmentCategoryNames = new Map([
+  ['정형외과', '정형외과'],
+  ['일반외과·종양수술', '일반외과·종양수술'], ['일반외과및종양수술', '일반외과·종양수술'],
+  ['내과·노령질환', '내과·노령질환'], ['내과및노령질환', '내과·노령질환'],
+  ['치과', '치과'], ['고양이특화진료', '고양이 특화진료'], ['고양이진료', '고양이 특화진료'],
+  ['심장·건강검진', '심장·건강검진'], ['심장건강검진', '심장·건강검진'], ['안과', '안과']
+].map(([key, value]) => [key.replace(/[\s·ㆍ]/g, ''), value]));
+const normalizedTreatmentCategory = (name = '') => {
+  const key = String(name).replace(/[\s·ㆍ]/g, '');
+  return treatmentCategoryNames.get(key) || String(name).trim();
+};
+
 const sanitizePublicHtml = (html = '') => sanitizeHtml(html, {
   allowedTags: ['p', 'h2', 'h3', 'h4', 'strong', 'b', 'em', 'i', 'u', 's', 'ul', 'ol', 'li', 'blockquote', 'hr', 'br', 'a', 'img', 'figure', 'figcaption', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'span', 'iframe'],
   allowedAttributes: {
@@ -133,13 +145,15 @@ async function fetchLegacyTreatmentCases() {
     if (id) byId.set(id, item);
   }
   return [...byId.values()].map((item) => {
-    const name = (item.categories || [item.category]).filter(Boolean)[0] || '기타 치료사례';
+    const name = normalizedTreatmentCategory((item.categories || [item.category]).filter(Boolean)[0] || '기타 치료사례');
     return {
       id: `legacy:${item.id || item.slug}`,
       slug: item.id || item.slug,
       title: item.title,
       excerpt: item.description || item.summary || item.subtitle || '',
       source_url: item.blogUrl || item.sourceUrl || item.detailUrl || '',
+      thumbnail: item.thumbnail || item.images?.[0]?.src || '',
+      thumbnail_alt: item.thumbnailAlt || `${item.title} 대표 이미지`,
       category: { name, slug: categorySlug(name) },
       isLegacy: true,
     };
@@ -214,16 +228,18 @@ function postDocument(post) {
 </html>`;
 }
 
-function listingDocument(type, posts, category = null) {
+function listingDocument(type, posts, category = null, allCategories = null) {
   const label = type === 'health_info' ? '건강정보' : '치료사례';
   const heading = category ? `${category.name} | ${label}` : label;
   const cards = posts.map((post) => {
     const href = post.isLegacy ? post.source_url : slugPath(type, post.slug);
     const external = post.isLegacy ? ' target="_blank" rel="noopener noreferrer"' : '';
-    return `<li><a href="${escapeHtml(href)}"${external}><strong>${escapeHtml(post.title)}</strong>${post.excerpt ? `<span>${escapeHtml(post.excerpt)}</span>` : ''}</a></li>`;
+    const image = post.isLegacy ? post.thumbnail : mediaUrl(post.featured_media);
+    const imageAlt = post.isLegacy ? post.thumbnail_alt : (post.featured_media?.alt_text || `${post.title} 대표 이미지`);
+    return `<li class="cms-list-card"><a href="${escapeHtml(href)}"${external}><span class="cms-list-thumb"><span class="cms-list-fallback-icon" aria-hidden="true">+</span>${image ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(imageAlt)}" loading="lazy" onerror="this.remove()">` : ''}</span><span class="cms-list-copy"><em>${escapeHtml(post.category?.name || label)}</em><strong>${escapeHtml(post.title)}</strong>${post.excerpt ? `<span class="cms-list-excerpt">${escapeHtml(post.excerpt)}</span>` : ''}<small>${post.isLegacy ? '자세히 보기 ↗' : '자세히 보기 →'}</small></span></a></li>`;
   }).join('');
   const canonicalPath = category ? `/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/category/${encodeURIComponent(category.slug)}/` : `/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/`;
-  const categories = new Map(posts.filter((post) => post.category?.slug).map((post) => [post.category.slug, post.category]));
+  const categories = allCategories || new Map(posts.filter((post) => post.category?.slug).map((post) => [post.category.slug, post.category]));
   const categoryLinks = [...categories.values()].map((entry) => `<a href="/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/category/${encodeURIComponent(entry.slug)}/">${escapeHtml(entry.name)}</a>`).join('');
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">${previewRobotsMeta}<title>${escapeHtml(heading)} | 아이숲동물병원</title><link rel="canonical" href="${canonicalOrigin}${canonicalPath}"><link rel="stylesheet" href="/styles.css"></head><body>${siteChrome()}<main class="cms-list-page"><p class="cms-post-category">${label}</p><h1>${escapeHtml(heading)}</h1>${categoryLinks ? `<nav class="cms-category-links" aria-label="${label} 카테고리"><a href="/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/">전체</a>${categoryLinks}</nav>` : ''}<ul>${cards || '<li><span>아직 공개된 글이 없습니다.</span></li>'}</ul></main>${siteFooter()}</body></html>`;
 }
@@ -232,6 +248,10 @@ async function generateCmsPages(posts) {
   const legacyCases = await fetchLegacyTreatmentCases();
   const health = posts.filter((post) => post.content_type === 'health_info');
   const cmsCases = posts.filter((post) => post.content_type === 'treatment_case');
+  for (const post of cmsCases) {
+    const name = normalizedTreatmentCategory(post.category?.name || '기타 치료사례');
+    post.category = { ...post.category, name, slug: categorySlug(name) };
+  }
   const migratedSources = new Set(cmsCases.map((post) => post.source_url).filter(Boolean));
   const cases = [...cmsCases, ...legacyCases.filter((post) => !migratedSources.has(post.source_url))];
   for (const post of [...health, ...cmsCases]) {
@@ -242,12 +262,12 @@ async function generateCmsPages(posts) {
   for (const [type, entries] of [['health_info', health], ['treatment_case', cases]]) {
     const directory = join(output, type === 'health_info' ? 'health-info' : 'treatment-cases');
     await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, 'index.html'), listingDocument(type, entries));
-    const categories = new Map(entries.filter((post) => post.category?.slug).map((post) => [post.category.slug, post.category]));
-    for (const category of categories.values()) {
+    const categoryMap = new Map(entries.filter((post) => post.category?.slug).map((post) => [post.category.slug, post.category]));
+    await writeFile(join(directory, 'index.html'), listingDocument(type, entries, null, categoryMap));
+    for (const category of categoryMap.values()) {
       const categoryDirectory = join(directory, 'category', category.slug);
       await mkdir(categoryDirectory, { recursive: true });
-      await writeFile(join(categoryDirectory, 'index.html'), listingDocument(type, entries.filter((post) => post.category?.slug === category.slug), category));
+      await writeFile(join(categoryDirectory, 'index.html'), listingDocument(type, entries.filter((post) => post.category?.slug === category.slug), category, categoryMap));
     }
   }
 }
