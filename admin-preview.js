@@ -12,6 +12,12 @@ const typeLabel = (type) => type === 'health_info' ? '건강정보' : '치료사
 const setVisible = (selector, visible) => { const element = $(selector); if (element) element.hidden = !visible; };
 const setMessage = (text = '', error = false) => { const target = $('[data-preview-message]'); if (target) { target.textContent = text; target.classList.toggle('error', error); } };
 const setView = (view) => { setVisible('[data-preview-list]', view === 'list'); setVisible('[data-preview-editor]', view === 'editor'); };
+const functionErrorMessage = async (error) => {
+  try {
+    const payload = await error?.context?.clone?.().json();
+    return payload?.error || error?.message || '알 수 없는 오류';
+  } catch { return error?.message || '알 수 없는 오류'; }
+};
 
 const seedPosts = () => ([
   { id: 'mock-health-1', content_type: 'health_info', title: '강아지 정기 건강검진 안내', excerpt: '건강 상태에 따른 정기 검진의 중요성', content_text: '모의 건강정보 본문', status: 'draft', updated_at: new Date().toISOString() },
@@ -235,7 +241,7 @@ const savePost = async (event) => {
       if (!session?.access_token) throw new Error('Preview 관리자 세션이 만료되었습니다. 다시 로그인해 주세요.');
       const { data: publishData, error: publishError } = await previewState.client.functions.invoke('publish-content', { body: { postId: saved.id }, headers: { Authorization: `Bearer ${session.access_token}` } });
       await loadRemoteData(); renderDeploymentStatus();
-      setMessage(publishError ? `발행은 저장됐지만 Preview 배포 요청에 실패했습니다: ${publishError.message}` : `발행 및 Preview 배포를 요청했습니다.${publishData?.status === 'queued' ? ' 현재 배포와 병합됩니다.' : ''} 실제 배포 완료 전까지 공개 완료로 표시하지 않습니다.`, Boolean(publishError));
+      setMessage(publishError ? `발행은 저장됐지만 Preview 배포 요청에 실패했습니다: ${await functionErrorMessage(publishError)}` : `발행 및 Preview 배포를 요청했습니다.${publishData?.status === 'queued' ? ' 현재 배포와 병합됩니다.' : ''} 실제 배포 완료 전까지 공개 완료로 표시하지 않습니다.`, Boolean(publishError));
     } else setMessage(value.status === 'published' ? '모의 발행 상태로 저장되었습니다.' : '저장되었습니다.');
   } catch (error) { setMessage(`저장 실패: ${error.message}`, true); }
 };
@@ -296,7 +302,7 @@ const retryDeployment = async () => {
     if (error) throw error;
     await loadRemoteData(); renderDeploymentStatus();
     setMessage(data?.status === 'queued' ? '기존 Preview 배포와 병합했습니다.' : 'Preview 배포를 다시 요청했습니다.');
-  } catch (error) { setMessage(`Preview 배포 재시도에 실패했습니다: ${error.message}`, true); }
+  } catch (error) { setMessage(`Preview 배포 재시도에 실패했습니다: ${await functionErrorMessage(error)}`, true); }
   finally { if (retry) retry.disabled = false; }
 };
 
