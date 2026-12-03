@@ -36,13 +36,20 @@ Deno.serve(async (request) => {
     }
     if (!shouldTrigger) return Response.json({ status: 'queued', jobId, revision: queued.requested_revision }, { headers: corsHeaders });
 
+    const { data: currentJob, error: currentJobError } = await serviceClient.from('deployment_jobs').select('id,status,attempts').eq('id', jobId).single();
+    if (currentJobError) throw currentJobError;
+    const { data: claimedJob, error: claimError } = await serviceClient.from('deployment_jobs')
+      .update({ status: 'building', attempts: Number(currentJob.attempts || 0) + 1, started_at: new Date().toISOString(), completed_at: null, last_error: null })
+      .eq('id', jobId).in('status', ['queued', 'failed', 'canceled']).select().maybeSingle();
+    if (claimError) throw claimError;
+    if (!claimedJob) return Response.json({ status: 'queued', jobId, revision: queued.requested_revision }, { headers: corsHeaders });
     const response = await fetch(hookUrl, { method: 'POST' });
     if (!response.ok) {
-      await serviceClient.from('deployment_jobs').update({ status: 'failed', attempts: 1, completed_at: new Date().toISOString(), last_error: `Deploy Hook returned ${response.status}` }).eq('id', jobId);
+      await serviceClient.from('deployment_jobs').update({ status: 'failed', completed_at: new Date().toISOString(), last_error: `Deploy Hook returned ${response.status}` }).eq('id', jobId);
       await serviceClient.from('publication_state').update({ active_job_id: null }).eq('singleton', true);
       return Response.json({ error: 'Preview deployment retry failed.' }, { status: 502, headers: corsHeaders });
     }
-    await serviceClient.from('deployment_jobs').update({ status: 'triggered', attempts: 1, started_at: new Date().toISOString(), completed_at: null, last_error: null }).eq('id', jobId);
+    await serviceClient.from('deployment_jobs').update({ status: 'triggered' }).eq('id', jobId);
     return Response.json({ status: 'triggered', jobId, revision: queued.requested_revision }, { headers: corsHeaders });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : 'Unexpected error.' }, { status: 500, headers: corsHeaders });

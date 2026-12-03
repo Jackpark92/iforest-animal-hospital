@@ -62,6 +62,10 @@ alter table public.webhook_events enable row level security;
 alter table public.publication_state enable row level security;
 
 grant usage on schema public to anon, authenticated;
+-- Edge Functions use the service role, not browser credentials. Keep these
+-- grants explicit so the deployment worker can update state under RLS.
+grant select, update on public.publication_state to service_role;
+grant select, insert, update on public.deployment_jobs to service_role;
 grant select on public.categories, public.tags, public.posts, public.post_tags, public.post_media, public.media_assets to anon, authenticated;
 grant insert, update, delete on public.categories, public.tags, public.posts, public.post_tags, public.post_media, public.media_assets, public.post_revisions, public.legacy_case_mappings, public.migration_batches, public.migration_items, public.deployment_jobs, public.webhook_events, public.publication_state to authenticated;
 grant select on public.content_admins, public.post_revisions, public.legacy_case_mappings, public.migration_batches, public.migration_items, public.deployment_jobs, public.webhook_events, public.publication_state to authenticated;

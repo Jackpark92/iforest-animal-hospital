@@ -40,14 +40,21 @@ Deno.serve(async (request) => {
     }
     if (!shouldTrigger) return Response.json({ status: 'queued', jobId, revision: queued.requested_revision }, { headers: corsHeaders });
 
+    const { data: currentJob, error: currentJobError } = await serviceClient.from('deployment_jobs').select('id,status,attempts').eq('id', jobId).single();
+    if (currentJobError) throw currentJobError;
+    const { data: claimedJob, error: claimError } = await serviceClient.from('deployment_jobs')
+      .update({ status: 'building', attempts: Number(currentJob.attempts || 0) + 1, started_at: new Date().toISOString(), completed_at: null, last_error: null })
+      .eq('id', jobId).in('status', ['queued', 'failed']).select().maybeSingle();
+    if (claimError) throw claimError;
+    if (!claimedJob) return Response.json({ status: 'queued', jobId, revision: queued.requested_revision }, { headers: corsHeaders });
     const hookResponse = await fetch(hookUrl, { method: 'POST' });
     if (!hookResponse.ok) {
-      await serviceClient.from('deployment_jobs').update({ status: 'failed', attempts: 1, completed_at: new Date().toISOString(), last_error: `Deploy Hook returned ${hookResponse.status}` }).eq('id', jobId);
+      await serviceClient.from('deployment_jobs').update({ status: 'failed', completed_at: new Date().toISOString(), last_error: `Deploy Hook returned ${hookResponse.status}` }).eq('id', jobId);
       await serviceClient.from('publication_state').update({ active_job_id: null }).eq('singleton', true);
       return Response.json({ error: 'Preview deployment request failed.' }, { status: 502, headers: corsHeaders });
     }
     const responseText = await hookResponse.text();
-    await serviceClient.from('deployment_jobs').update({ status: 'triggered', attempts: 1, started_at: new Date().toISOString(), completed_at: null, last_error: null, metadata: { deployHookResponse: responseText.slice(0, 1000) } }).eq('id', jobId);
+    await serviceClient.from('deployment_jobs').update({ status: 'triggered', metadata: { deployHookResponse: responseText.slice(0, 1000) } }).eq('id', jobId);
     return Response.json({ status: 'triggered', jobId, revision: queued.requested_revision }, { headers: corsHeaders });
   } catch (error) {
     console.error('Preview publication request failed:', error);

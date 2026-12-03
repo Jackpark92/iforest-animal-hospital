@@ -14,16 +14,21 @@ const finishedStates = new Map([
 const triggerDeployHook = async (serviceClient: any, job: Record<string, unknown>) => {
   const hookUrl = Deno.env.get('VERCEL_PREVIEW_DEPLOY_HOOK_URL');
   if (!hookUrl) throw new Error('Preview Deploy Hook is not configured.');
-  const response = await fetch(hookUrl, { method: 'POST' });
   const now = new Date().toISOString();
+  const { data: claimedJob, error: claimError } = await serviceClient.from('deployment_jobs')
+    .update({ status: 'building', attempts: Number(job.attempts || 0) + 1, started_at: now, completed_at: null, last_error: null })
+    .eq('id', job.id).eq('status', 'queued').select().maybeSingle();
+  if (claimError) throw claimError;
+  if (!claimedJob) return job;
+  const response = await fetch(hookUrl, { method: 'POST' });
   if (!response.ok) {
-    await serviceClient.from('deployment_jobs').update({ status: 'failed', attempts: Number(job.attempts || 0) + 1, completed_at: now, last_error: `Deploy Hook returned ${response.status}` }).eq('id', job.id);
+    await serviceClient.from('deployment_jobs').update({ status: 'failed', completed_at: now, last_error: `Deploy Hook returned ${response.status}` }).eq('id', job.id);
     await serviceClient.from('publication_state').update({ active_job_id: null, updated_at: now }).eq('singleton', true);
     throw new Error(`Deploy Hook returned ${response.status}.`);
   }
   const deployHookResponse = (await response.text()).slice(0, 1000);
   const { data, error } = await serviceClient.from('deployment_jobs').update({
-    status: 'triggered', attempts: Number(job.attempts || 0) + 1, started_at: now, completed_at: null, last_error: null,
+    status: 'triggered',
     metadata: { deployHookResponse },
   }).eq('id', job.id).select().single();
   if (error) throw error;

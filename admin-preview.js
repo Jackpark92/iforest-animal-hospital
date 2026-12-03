@@ -74,7 +74,9 @@ const renderDeploymentStatus = () => {
     failed: 'Preview 배포에 실패했습니다. 재시도할 수 있습니다.',
     canceled: 'Preview 배포가 취소되었습니다. 재시도할 수 있습니다.',
   };
-  const revision = job?.requested_revision || state?.requested_revision;
+  const revision = ['succeeded', 'failed', 'canceled'].includes(job?.status)
+    ? (job?.deployed_revision || state?.deployed_revision || job?.requested_revision)
+    : (job?.requested_revision || state?.requested_revision);
   copy.textContent = `${statusCopy[job?.status] || '배포 상태를 확인하고 있습니다.'}${revision ? ` (rev. ${revision})` : ''}${configurationError ? ` ${configurationError}` : ''}`;
   section.hidden = false;
   link.hidden = !job?.deployment_url;
@@ -109,12 +111,16 @@ const loadRemoteData = async () => {
     previewState.client.from('posts').select('*, category:categories(id,name,content_type)').order('updated_at', { ascending: false }),
     previewState.client.from('categories').select('*').order('sort_order', { ascending: true }),
     previewState.client.from('publication_state').select('requested_revision, deployed_revision, active_job_id').eq('singleton', true).maybeSingle(),
-    previewState.client.from('deployment_jobs').select('id, requested_revision, deployed_revision, status, deployment_url, last_error, requested_at, started_at, completed_at').order('requested_at', { ascending: false }).limit(1),
+    previewState.client.from('deployment_jobs').select('id, requested_revision, deployed_revision, status, deployment_url, last_error, requested_at, started_at, completed_at').order('requested_at', { ascending: false }).limit(10),
   ]);
   if (postsError || categoriesError || stateError || jobsError) throw new Error(postsError?.message || categoriesError?.message || stateError?.message || jobsError?.message || 'CMS 데이터를 불러오지 못했습니다.');
   previewState.posts = posts || [];
   previewState.categories = categories || [];
-  previewState.deployment = { state: state || null, job: jobs?.[0] || null, configurationError: previewState.deployment.configurationError || null };
+  const activeJob = (jobs || []).find((job) => job.id === state?.active_job_id)
+    || (jobs || []).find((job) => Number(job.requested_revision) === Number(state?.requested_revision))
+    || jobs?.[0]
+    || null;
+  previewState.deployment = { state: state || null, job: activeJob, configurationError: previewState.deployment.configurationError || null };
 };
 
 const writeDraft = () => {

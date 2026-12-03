@@ -6175,6 +6175,9 @@ address {
 .cms-post-return { margin: 56px 0 0; padding-top: 24px; border-top: 1px solid #d8ddd8; text-align: center; }
 
 .cms-list-page ul { display: grid; gap: 14px; margin: 34px 0 0; padding: 0; list-style: none; }
+.cms-category-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 28px 0 0; }
+.cms-category-links a { padding: 8px 13px; border: 1px solid #c9ddd1; border-radius: 999px; color: var(--green-dark); font-size: 14px; font-weight: 750; text-decoration: none; }
+.cms-category-links a:hover, .cms-category-links a:focus-visible { background: #eef7ef; outline: none; }
 .cms-list-page li { border: 1px solid #dce7df; border-radius: 8px; background: #fff; }
 .cms-list-page li a,
 .cms-list-page li span { display: grid; gap: 8px; min-height: 76px; padding: 18px 20px; color: inherit; text-decoration: none; }
