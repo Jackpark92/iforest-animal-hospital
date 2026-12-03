@@ -1,0 +1,98 @@
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+const activeStatuses = ['queued', 'triggered', 'building'];
+const finishedStates = new Map([
+  ['READY', 'succeeded'], ['ERROR', 'failed'], ['CANCELED', 'canceled'],
+]);
+
+const triggerDeployHook = async (serviceClient: any, job: Record<string, unknown>) => {
+  const hookUrl = Deno.env.get('VERCEL_PREVIEW_DEPLOY_HOOK_URL');
+  if (!hookUrl) throw new Error('Preview Deploy Hook is not configured.');
+  const response = await fetch(hookUrl, { method: 'POST' });
+  const now = new Date().toISOString();
+  if (!response.ok) {
+    await serviceClient.from('deployment_jobs').update({ status: 'failed', attempts: Number(job.attempts || 0) + 1, completed_at: now, last_error: `Deploy Hook returned ${response.status}` }).eq('id', job.id);
+    await serviceClient.from('publication_state').update({ active_job_id: null, updated_at: now }).eq('singleton', true);
+    throw new Error(`Deploy Hook returned ${response.status}.`);
+  }
+  const deployHookResponse = (await response.text()).slice(0, 1000);
+  const { data, error } = await serviceClient.from('deployment_jobs').update({
+    status: 'triggered', attempts: Number(job.attempts || 0) + 1, started_at: now, completed_at: null, last_error: null,
+    metadata: { deployHookResponse },
+  }).eq('id', job.id).select().single();
+  if (error) throw error;
+  return data;
+};
+
+Deno.serve(async (request) => {
+  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  try {
+    const authorization = request.headers.get('Authorization');
+    if (!authorization) throw new Error('Authentication is required.');
+    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+    const userClient = createClient(supabaseUrl, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: authorization } } });
+    const serviceClient = createClient(supabaseUrl, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+    const { data: auth, error: authError } = await userClient.auth.getUser();
+    if (authError || !auth.user) throw new Error('Invalid user session.');
+    const { data: isAdmin, error: adminError } = await userClient.rpc('is_content_admin');
+    if (adminError || !isAdmin) return Response.json({ error: 'Administrator access is required.' }, { status: 403, headers: corsHeaders });
+
+    const { data: state, error: stateError } = await serviceClient.from('publication_state').select('*').eq('singleton', true).single();
+    if (stateError) throw stateError;
+    let { data: job, error: jobError } = state.active_job_id
+      ? await serviceClient.from('deployment_jobs').select('*').eq('id', state.active_job_id).maybeSingle()
+      : await serviceClient.from('deployment_jobs').select('*').in('status', activeStatuses).order('requested_at', { ascending: false }).limit(1).maybeSingle();
+    if (jobError) throw jobError;
+
+    if (!job && Number(state.requested_revision) > Number(state.deployed_revision)) {
+      const { data: pending, error: pendingError } = await serviceClient.rpc('start_pending_preview_deployment').maybeSingle();
+      if (pendingError) throw pendingError;
+      if (pending?.job_id) {
+        const result = await serviceClient.from('deployment_jobs').select('*').eq('id', pending.job_id).single();
+        if (result.error) throw result.error;
+        job = result.data;
+      }
+    }
+    if (job?.status === 'queued') job = await triggerDeployHook(serviceClient, job);
+
+    const token = Deno.env.get('VERCEL_API_TOKEN');
+    const projectId = Deno.env.get('VERCEL_PREVIEW_PROJECT_ID');
+    if (!job || !token || !projectId) {
+      return Response.json({ state, job, configurationError: job && (!token || !projectId) ? 'VERCEL_API_TOKEN and VERCEL_PREVIEW_PROJECT_ID are required to confirm deployment completion.' : null }, { headers: corsHeaders });
+    }
+
+    const query = new URLSearchParams({ projectId, limit: '20' });
+    const teamId = Deno.env.get('VERCEL_TEAM_ID');
+    if (teamId) query.set('teamId', teamId);
+    const response = await fetch(`https://api.vercel.com/v6/deployments?${query}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) throw new Error(`Vercel API returned ${response.status}.`);
+    const payload = await response.json();
+    const startedAt = Date.parse(job.started_at || job.requested_at || new Date().toISOString()) - 180000;
+    const deployment = (payload.deployments || []).find((entry: Record<string, unknown>) => Number(entry.createdAt || 0) >= startedAt);
+    if (!deployment) return Response.json({ state, job, status: 'waiting_for_vercel' }, { headers: corsHeaders });
+
+    const vercelState = String(deployment.readyState || deployment.state || '').toUpperCase();
+    const status = finishedStates.get(vercelState) || 'building';
+    const deploymentUrl = deployment.url ? `https://${String(deployment.url).replace(/^https?:\/\//, '')}` : null;
+    const now = new Date().toISOString();
+    const update = { status, deployment_id: deployment.uid || null, deployment_url: deploymentUrl, completed_at: status === 'building' ? null : now, last_error: status === 'failed' ? 'Vercel reported an unsuccessful deployment.' : null };
+    const { data: updatedJob, error: updateError } = await serviceClient.from('deployment_jobs').update(update).eq('id', job.id).select().single();
+    if (updateError) throw updateError;
+    if (status === 'succeeded') {
+      await serviceClient.from('publication_state').update({ deployed_revision: job.requested_revision, active_job_id: null, updated_at: now }).eq('singleton', true);
+    } else if (status === 'failed' || status === 'canceled') {
+      await serviceClient.from('publication_state').update({ active_job_id: null, updated_at: now }).eq('singleton', true);
+    }
+    const { data: latestState } = await serviceClient.from('publication_state').select('*').eq('singleton', true).single();
+    return Response.json({ state: latestState, job: updatedJob }, { headers: corsHeaders });
+  } catch (error) {
+    console.error('Preview deployment synchronization failed:', error);
+    return Response.json({ error: error instanceof Error ? error.message : 'Unexpected error.' }, { status: 500, headers: corsHeaders });
+  }
+});

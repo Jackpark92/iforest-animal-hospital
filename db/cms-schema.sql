@@ -206,10 +206,12 @@ begin
   end if;
 
   perform pg_advisory_xact_lock(hashtext('iforest-preview-deployment'));
-  update public.publication_state
-  set requested_revision = requested_revision + 1, updated_at = now()
-  where singleton = true
-  returning requested_revision into next_revision;
+  -- Qualify the target table so this keeps working when the return column and
+  -- PL/pgSQL variable share the same name.
+  update public.publication_state as state
+  set requested_revision = state.requested_revision + 1, updated_at = now()
+  where state.singleton = true
+  returning state.requested_revision into next_revision;
 
   select active_job_id into active_job from public.publication_state where singleton = true;
   if active_job is not null and exists (select 1 from public.deployment_jobs where id = active_job and status in ('queued', 'triggered', 'building')) then

@@ -6056,3 +6056,144 @@ address {
     width: min(70vw, 224px);
   }
 }
+
+/* Generated CMS pages: scoped so the established home-page layout remains untouched. */
+.cms-site-header {
+  position: relative;
+}
+
+.cms-post-page,
+.cms-list-page {
+  width: min(100% - 40px, 800px);
+  margin: 0 auto;
+  padding: 72px 0 92px;
+}
+
+.cms-breadcrumb {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 38px;
+  color: #68716c;
+  font-size: 14px;
+}
+
+.cms-breadcrumb a,
+.cms-post-return a {
+  color: var(--green-dark);
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.cms-post-page article,
+.cms-list-page {
+  color: #212b27;
+}
+
+.cms-post-category {
+  margin: 0 0 12px;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 850;
+}
+
+.cms-post-page h1,
+.cms-list-page h1 {
+  margin: 0;
+  color: var(--green-dark);
+  font-size: clamp(30px, 5vw, 46px);
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+
+.cms-post-excerpt {
+  margin: 18px 0 10px;
+  color: #64706a;
+  font-size: 18px;
+  line-height: 1.7;
+}
+
+.cms-post-author {
+  margin: 0 0 38px;
+  color: #6e7771;
+  font-size: 14px;
+}
+
+.cms-featured-image,
+.cms-post-content figure {
+  width: 100%;
+  margin: 34px auto;
+  text-align: center;
+}
+
+.cms-featured-image img,
+.cms-post-content img {
+  display: inline-block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+
+.cms-post-content {
+  color: #20221f;
+  font-family: "Noto Serif KR", "Batang", "Malgun Myeongjo", serif;
+  font-size: 16px;
+  line-height: 1.9;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.cms-post-content p {
+  margin: 0 0 25px;
+}
+
+.cms-post-content h2,
+.cms-post-content h3,
+.cms-post-content h4 {
+  margin: 52px 0 18px;
+  color: #17251f;
+  font-family: inherit;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.cms-post-content h2 { font-size: 25px; }
+.cms-post-content h3 { font-size: 21px; }
+.cms-post-content h4 { font-size: 18px; }
+.cms-post-content mark { background: #fff3a4; padding: 0 0.15em; }
+.cms-post-content hr { border: 0; border-top: 1px solid #d8ddd8; margin: 46px 0; }
+.cms-post-content [data-text-align="left"],
+.cms-post-content [style*="text-align: left"] { text-align: left; }
+.cms-post-content ul,
+.cms-post-content ol { display: inline-block; max-width: 100%; margin: 0 0 25px; text-align: left; }
+.cms-post-content blockquote { margin: 30px 0; padding: 14px 24px; border-left: 3px solid var(--green); background: #f5f8f4; text-align: left; }
+.cms-post-content table { width: 100%; margin: 30px 0; border-collapse: collapse; font-family: inherit; font-size: 15px; text-align: left; }
+.cms-post-content th,
+.cms-post-content td { padding: 11px 12px; border: 1px solid #d9dfda; }
+.cms-post-content th { background: #eff6ee; color: var(--green-dark); }
+.cms-post-content figcaption { margin-top: 10px; color: #6c756f; font-size: 13px; }
+.cms-post-return { margin: 56px 0 0; padding-top: 24px; border-top: 1px solid #d8ddd8; text-align: center; }
+
+.cms-list-page ul { display: grid; gap: 14px; margin: 34px 0 0; padding: 0; list-style: none; }
+.cms-list-page li { border: 1px solid #dce7df; border-radius: 8px; background: #fff; }
+.cms-list-page li a,
+.cms-list-page li span { display: grid; gap: 8px; min-height: 76px; padding: 18px 20px; color: inherit; text-decoration: none; }
+.cms-list-page li a:hover,
+.cms-list-page li a:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.cms-list-page li strong { color: var(--green-dark); font-size: 18px; }
+.cms-list-page li span { color: #6e7771; font-size: 14px; }
+
+@media (max-width: 768px) {
+  .cms-site-header .desktop-nav,
+  .cms-site-header .header-cta { display: none; }
+  .cms-site-header { min-height: 86px; padding: 15px 20px; }
+  .cms-site-header .brand { width: 132px; }
+  .cms-post-page,
+  .cms-list-page { width: min(100% - 36px, 800px); padding: 42px 0 62px; }
+  .cms-breadcrumb { margin-bottom: 26px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .cms-post-content { font-size: 16px; line-height: 1.85; }
+  .cms-post-content h2 { font-size: 22px; }
+  .cms-post-content table { display: block; overflow-x: auto; white-space: nowrap; }
+  .cms-featured-image,
+  .cms-post-content figure { margin: 28px auto; }
+}

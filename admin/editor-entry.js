@@ -1,4 +1,4 @@
-import { Editor } from '@tiptap/core';
+import { Editor, Mark, mergeAttributes } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Image from '@tiptap/extension-image';
 import Link from '@tiptap/extension-link';
@@ -6,6 +6,34 @@ import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table
 import TextAlign from '@tiptap/extension-text-align';
 
 const SAFE_URL = /^https:\/\//i;
+
+const Highlight = Mark.create({
+  name: 'highlight',
+  parseHTML: () => [{ tag: 'mark' }],
+  renderHTML: ({ HTMLAttributes }) => ['mark', mergeAttributes(HTMLAttributes), 0],
+  addCommands() { return { toggleHighlight: () => ({ commands }) => commands.toggleMark(this.name) }; }
+});
+
+const InlineStyle = Mark.create({
+  name: 'inlineStyle',
+  parseHTML: () => [{ tag: 'span' }],
+  addAttributes() {
+    return {
+      color: { default: null, parseHTML: (element) => element.style.color || null },
+      fontSize: { default: null, parseHTML: (element) => element.style.fontSize || null }
+    };
+  },
+  renderHTML: ({ HTMLAttributes }) => {
+    const style = [HTMLAttributes.color && `color:${HTMLAttributes.color}`, HTMLAttributes.fontSize && `font-size:${HTMLAttributes.fontSize}`].filter(Boolean).join(';');
+    return ['span', mergeAttributes(HTMLAttributes, style ? { style } : {}), 0];
+  },
+  addCommands() {
+    return {
+      setTextColor: (color) => ({ commands }) => commands.setMark(this.name, { color }),
+      setTextSize: (fontSize) => ({ commands }) => commands.setMark(this.name, { fontSize })
+    };
+  }
+});
 
 const createEditor = (element, onUpdate) => {
   const editor = new Editor({
@@ -18,7 +46,9 @@ const createEditor = (element, onUpdate) => {
       TableRow,
       TableHeader,
       TableCell,
-      TextAlign.configure({ types: ['heading', 'paragraph'] })
+      TextAlign.configure({ types: ['heading', 'paragraph'] }),
+      Highlight,
+      InlineStyle
     ],
     content: element.innerHTML || '<p></p>',
     editorProps: {
@@ -43,6 +73,7 @@ const createEditor = (element, onUpdate) => {
         heading2: () => chain.toggleHeading({ level: 2 }).run(),
         heading3: () => chain.toggleHeading({ level: 3 }).run(),
         bold: () => chain.toggleBold().run(),
+        highlight: () => chain.toggleHighlight().run(),
         bulletList: () => chain.toggleBulletList().run(),
         orderedList: () => chain.toggleOrderedList().run(),
         blockquote: () => chain.toggleBlockquote().run(),
@@ -63,7 +94,9 @@ const createEditor = (element, onUpdate) => {
     addImage: ({ src, alt = '' }) => {
       if (!SAFE_URL.test(src || '')) return false;
       return editor.chain().focus().setImage({ src, alt, loading: 'lazy' }).run();
-    }
+    },
+    setTextColor: (color) => /^#[0-9a-f]{3,8}$/i.test(color || '') && editor.chain().focus().setTextColor(color).run(),
+    setTextSize: (fontSize) => /^(1[2-9]|[2-3]\d)px$/.test(fontSize || '') && editor.chain().focus().setTextSize(fontSize).run()
   };
 };
 

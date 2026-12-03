@@ -26211,6 +26211,34 @@ ${prefix}
 
   // admin/editor-entry.js
   var SAFE_URL = /^https:\/\//i;
+  var Highlight = Mark2.create({
+    name: "highlight",
+    parseHTML: () => [{ tag: "mark" }],
+    renderHTML: ({ HTMLAttributes }) => ["mark", mergeAttributes(HTMLAttributes), 0],
+    addCommands() {
+      return { toggleHighlight: () => ({ commands }) => commands.toggleMark(this.name) };
+    }
+  });
+  var InlineStyle = Mark2.create({
+    name: "inlineStyle",
+    parseHTML: () => [{ tag: "span" }],
+    addAttributes() {
+      return {
+        color: { default: null, parseHTML: (element) => element.style.color || null },
+        fontSize: { default: null, parseHTML: (element) => element.style.fontSize || null }
+      };
+    },
+    renderHTML: ({ HTMLAttributes }) => {
+      const style2 = [HTMLAttributes.color && `color:${HTMLAttributes.color}`, HTMLAttributes.fontSize && `font-size:${HTMLAttributes.fontSize}`].filter(Boolean).join(";");
+      return ["span", mergeAttributes(HTMLAttributes, style2 ? { style: style2 } : {}), 0];
+    },
+    addCommands() {
+      return {
+        setTextColor: (color) => ({ commands }) => commands.setMark(this.name, { color }),
+        setTextSize: (fontSize) => ({ commands }) => commands.setMark(this.name, { fontSize })
+      };
+    }
+  });
   var createEditor = (element, onUpdate) => {
     const editor = new Editor({
       element,
@@ -26222,7 +26250,9 @@ ${prefix}
         TableRow,
         TableHeader,
         TableCell,
-        src_default4.configure({ types: ["heading", "paragraph"] })
+        src_default4.configure({ types: ["heading", "paragraph"] }),
+        Highlight,
+        InlineStyle
       ],
       content: element.innerHTML || "<p></p>",
       editorProps: {
@@ -26246,6 +26276,7 @@ ${prefix}
           heading2: () => chain.toggleHeading({ level: 2 }).run(),
           heading3: () => chain.toggleHeading({ level: 3 }).run(),
           bold: () => chain.toggleBold().run(),
+          highlight: () => chain.toggleHighlight().run(),
           bulletList: () => chain.toggleBulletList().run(),
           orderedList: () => chain.toggleOrderedList().run(),
           blockquote: () => chain.toggleBlockquote().run(),
@@ -26266,7 +26297,9 @@ ${prefix}
       addImage: ({ src, alt = "" }) => {
         if (!SAFE_URL.test(src || "")) return false;
         return editor.chain().focus().setImage({ src, alt, loading: "lazy" }).run();
-      }
+      },
+      setTextColor: (color) => /^#[0-9a-f]{3,8}$/i.test(color || "") && editor.chain().focus().setTextColor(color).run(),
+      setTextSize: (fontSize) => /^(1[2-9]|[2-3]\d)px$/.test(fontSize || "") && editor.chain().focus().setTextSize(fontSize).run()
     };
   };
   window.IFOREST_TIPTAP = { createEditor };

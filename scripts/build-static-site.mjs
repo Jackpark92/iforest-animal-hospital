@@ -36,7 +36,15 @@ const sanitizePublicHtml = (html = '') => sanitizeHtml(html, {
     a: ['href', 'target', 'rel', 'title'],
     img: ['src', 'alt', 'width', 'height', 'loading'],
     iframe: ['src', 'title', 'width', 'height', 'allow', 'allowfullscreen', 'frameborder'],
-    '*': ['class', 'data-align']
+    '*': ['class', 'data-align'],
+    span: ['class', 'style'],
+    mark: ['class']
+  },
+  allowedStyles: {
+    span: {
+      color: [/^#[0-9a-f]{3,8}$/i, /^rgb\([\d\s,.%]+\)$/i],
+      'font-size': [/^(1[2-9]|[2-3]\d)px$/]
+    }
   },
   allowedSchemes: ['http', 'https', 'mailto'],
   allowedSchemesByTag: { img: ['http', 'https'], iframe: ['https'] },
@@ -113,6 +121,14 @@ const mediaUrl = (media) => {
   return `${process.env.SUPABASE_URL}/storage/v1/object/public/${encodeURIComponent(media.storage_bucket)}/${media.storage_path.split('/').map(encodeURIComponent).join('/')}`;
 };
 
+const siteChrome = () => `<header class="site-header cms-site-header">
+  <a class="brand" href="/" aria-label="아이숲동물병원 홈"><img src="/assets/logo-transparent.png" alt="아이숲동물병원 로고"></a>
+  <nav class="desktop-nav" aria-label="주요 메뉴"><a href="/#about-intro">병원안내</a><a href="/#services">진료과목</a><a href="/treatment-cases/">치료사례</a><a href="/health-info/">건강정보</a><a href="/price/">진료안내</a><a href="/#location">오시는 길</a></nav>
+  <a class="header-cta" href="/#visit">진료 예약</a>
+</header>`;
+
+const siteFooter = () => `<footer class="site-footer cms-site-footer"><div><img src="/assets/logo-transparent.png" alt="아이숲동물병원"><p>우리 아이 평생주치의</p></div><div class="footer-info"><p>아이숲동물병원 · 광명시 철산동</p><nav class="footer-links" aria-label="푸터 메뉴"><a href="/health-info/">건강정보</a><a href="/treatment-cases/">치료사례</a><a href="/price/">진료비 안내</a></nav></div></footer>`;
+
 function postDocument(post) {
   const pagePath = slugPath(post.content_type, post.slug);
   const canonical = `${canonicalOrigin}${pagePath}`;
@@ -150,24 +166,30 @@ function postDocument(post) {
   <script type="application/ld+json">${JSON.stringify(jsonLd).replaceAll('<', '\\u003c')}</script>
 </head>
 <body>
+  ${siteChrome()}
   <main class="cms-post-page">
-    <nav aria-label="Breadcrumb"><a href="/">홈</a> / <a href="/${post.content_type === 'health_info' ? 'health-info' : 'treatment-cases'}/">${typeLabel}</a> / ${escapeHtml(post.title)}</nav>
+    <nav class="cms-breadcrumb" aria-label="Breadcrumb"><a href="/">홈</a><span>/</span><a href="/${post.content_type === 'health_info' ? 'health-info' : 'treatment-cases'}/">${typeLabel}</a><span>/</span><span>${escapeHtml(post.title)}</span></nav>
     <article>
-      <p>${escapeHtml(post.category?.name || typeLabel)}</p>
+      <p class="cms-post-category">${escapeHtml(post.category?.name || typeLabel)}</p>
       <h1>${escapeHtml(post.title)}</h1>
-      ${post.excerpt ? `<p>${escapeHtml(post.excerpt)}</p>` : ''}
-      ${image ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(post.featured_media.alt_text || post.title)}" loading="eager">` : ''}
+      ${post.excerpt ? `<p class="cms-post-excerpt">${escapeHtml(post.excerpt)}</p>` : ''}
+      <p class="cms-post-author">박종민 원장 DVM, M.S.</p>
+      ${image ? `<figure class="cms-featured-image"><img src="${escapeHtml(image)}" alt="${escapeHtml(post.featured_media.alt_text || post.title)}" loading="eager"></figure>` : ''}
       <div class="cms-post-content">${contentHtml}</div>
+      <p class="cms-post-return"><a href="/${post.content_type === 'health_info' ? 'health-info' : 'treatment-cases'}/">${typeLabel} 목록으로 돌아가기</a></p>
     </article>
   </main>
+  ${siteFooter()}
 </body>
 </html>`;
 }
 
-function listingDocument(type, posts) {
+function listingDocument(type, posts, category = null) {
   const label = type === 'health_info' ? '건강정보' : '치료사례';
+  const heading = category ? `${category.name} | ${label}` : label;
   const cards = posts.map((post) => `<li><a href="${slugPath(type, post.slug)}"><strong>${escapeHtml(post.title)}</strong>${post.excerpt ? `<span>${escapeHtml(post.excerpt)}</span>` : ''}</a></li>`).join('');
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${label} | 아이숲동물병원</title><meta name="robots" content="noindex, nofollow"><link rel="canonical" href="${canonicalOrigin}/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/"><link rel="stylesheet" href="/styles.css"></head><body><main class="cms-list-page"><h1>${label}</h1><ul>${cards}</ul></main></body></html>`;
+  const canonicalPath = category ? `/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/category/${encodeURIComponent(category.slug)}/` : `/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/`;
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">${previewRobotsMeta}<title>${escapeHtml(heading)} | 아이숲동물병원</title><link rel="canonical" href="${canonicalOrigin}${canonicalPath}"><link rel="stylesheet" href="/styles.css"></head><body>${siteChrome()}<main class="cms-list-page"><p class="cms-post-category">${label}</p><h1>${escapeHtml(heading)}</h1><ul>${cards || '<li><span>아직 공개된 글이 없습니다.</span></li>'}</ul></main>${siteFooter()}</body></html>`;
 }
 
 async function generateCmsPages(posts) {
@@ -182,6 +204,12 @@ async function generateCmsPages(posts) {
     const directory = join(output, type === 'health_info' ? 'health-info' : 'treatment-cases');
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, 'index.html'), listingDocument(type, entries));
+    const categories = new Map(entries.filter((post) => post.category?.slug).map((post) => [post.category.slug, post.category]));
+    for (const category of categories.values()) {
+      const categoryDirectory = join(directory, 'category', category.slug);
+      await mkdir(categoryDirectory, { recursive: true });
+      await writeFile(join(categoryDirectory, 'index.html'), listingDocument(type, entries.filter((post) => post.category?.slug === category.slug), category));
+    }
   }
 }
 

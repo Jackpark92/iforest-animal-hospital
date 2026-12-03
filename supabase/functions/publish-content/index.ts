@@ -26,17 +26,29 @@ Deno.serve(async (request) => {
     if (!hookUrl) return Response.json({ error: 'Preview Deploy Hook is not configured.' }, { status: 503, headers: corsHeaders });
     const { data: queued, error: queueError } = await serviceClient.rpc('queue_preview_deployment', { p_requested_by: auth.user.id }).single();
     if (queueError) throw queueError;
-    if (!queued.should_trigger) return Response.json({ status: 'queued', jobId: queued.job_id, revision: queued.requested_revision }, { headers: corsHeaders });
+    let jobId = queued.job_id;
+    let shouldTrigger = queued.should_trigger;
+    if (!shouldTrigger) {
+      const { data: existingJob, error: existingJobError } = await serviceClient
+        .from('deployment_jobs')
+        .select('id,status,attempts')
+        .eq('id', jobId)
+        .maybeSingle();
+      if (existingJobError) throw existingJobError;
+      // Recover the old queued job left behind before the queue RPC was fixed.
+      shouldTrigger = Boolean(existingJob && (existingJob.status === 'queued' || existingJob.status === 'failed'));
+    }
+    if (!shouldTrigger) return Response.json({ status: 'queued', jobId, revision: queued.requested_revision }, { headers: corsHeaders });
 
     const hookResponse = await fetch(hookUrl, { method: 'POST' });
     if (!hookResponse.ok) {
-      await serviceClient.from('deployment_jobs').update({ status: 'failed', attempts: 1, completed_at: new Date().toISOString(), last_error: `Deploy Hook returned ${hookResponse.status}` }).eq('id', queued.job_id);
+      await serviceClient.from('deployment_jobs').update({ status: 'failed', attempts: 1, completed_at: new Date().toISOString(), last_error: `Deploy Hook returned ${hookResponse.status}` }).eq('id', jobId);
       await serviceClient.from('publication_state').update({ active_job_id: null }).eq('singleton', true);
       return Response.json({ error: 'Preview deployment request failed.' }, { status: 502, headers: corsHeaders });
     }
     const responseText = await hookResponse.text();
-    await serviceClient.from('deployment_jobs').update({ status: 'triggered', attempts: 1, started_at: new Date().toISOString(), metadata: { deployHookResponse: responseText.slice(0, 1000) } }).eq('id', queued.job_id);
-    return Response.json({ status: 'triggered', jobId: queued.job_id, revision: queued.requested_revision }, { headers: corsHeaders });
+    await serviceClient.from('deployment_jobs').update({ status: 'triggered', attempts: 1, started_at: new Date().toISOString(), completed_at: null, last_error: null, metadata: { deployHookResponse: responseText.slice(0, 1000) } }).eq('id', jobId);
+    return Response.json({ status: 'triggered', jobId, revision: queued.requested_revision }, { headers: corsHeaders });
   } catch (error) {
     console.error('Preview publication request failed:', error);
     return Response.json({ error: error instanceof Error ? error.message : 'Unexpected error.' }, { status: 500, headers: corsHeaders });

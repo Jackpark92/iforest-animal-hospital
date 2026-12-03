@@ -1,5 +1,5 @@
 const previewConfig = window.IFOREST_PREVIEW_CMS_CONFIG || { mode: 'missing' };
-const previewState = { client: null, user: null, posts: [], categories: [], deployment: { state: null, job: null }, deploymentTimer: null, editingId: null, featuredMedia: null, bodyMedia: [], editor: null, filters: { type: '', status: '' } };
+const previewState = { client: null, user: null, posts: [], categories: [], deployment: { state: null, job: null, configurationError: null }, deploymentTimer: null, editingId: null, featuredMedia: null, bodyMedia: [], editor: null, filters: { type: '', status: '' } };
 const previewStoreKey = 'iforest-cms-preview-posts';
 const previewSessionKey = 'iforest-cms-preview-session';
 const previewDraftKey = 'iforest-cms-preview-draft';
@@ -62,7 +62,7 @@ const renderDeploymentStatus = () => {
   const copy = $('[data-preview-deployment-copy]');
   const link = $('[data-preview-deployment-link]');
   const retry = $('[data-preview-retry-deploy]');
-  const { state, job } = previewState.deployment;
+  const { state, job, configurationError } = previewState.deployment;
   if (!section || !copy || !link || !retry) return;
   if (isMock() || (!job && (!state || state.requested_revision === state.deployed_revision))) { section.hidden = true; return; }
 
@@ -75,11 +75,33 @@ const renderDeploymentStatus = () => {
     canceled: 'Preview 배포가 취소되었습니다. 재시도할 수 있습니다.',
   };
   const revision = job?.requested_revision || state?.requested_revision;
-  copy.textContent = `${statusCopy[job?.status] || '배포 상태를 확인하고 있습니다.'}${revision ? ` (rev. ${revision})` : ''}`;
+  copy.textContent = `${statusCopy[job?.status] || '배포 상태를 확인하고 있습니다.'}${revision ? ` (rev. ${revision})` : ''}${configurationError ? ` ${configurationError}` : ''}`;
   section.hidden = false;
   link.hidden = !job?.deployment_url;
-  if (job?.deployment_url) link.href = `https://${job.deployment_url.replace(/^https?:\/\//, '')}`;
-  retry.hidden = !['failed', 'canceled'].includes(job?.status);
+  if (job?.deployment_url) link.href = job.deployment_url.startsWith('http') ? job.deployment_url : `https://${job.deployment_url}`;
+  retry.hidden = !['queued', 'failed', 'canceled'].includes(job?.status);
+};
+
+const getPreviewSession = async () => {
+  const { data: { session } } = await previewState.client.auth.getSession();
+  if (!session?.access_token) throw new Error('Preview 관리자 세션이 만료되었습니다. 다시 로그인해 주세요.');
+  return session;
+};
+
+const requestPreviewDeployment = async (postId) => {
+  const session = await getPreviewSession();
+  return previewState.client.functions.invoke('publish-content', { body: { postId }, headers: { Authorization: `Bearer ${session.access_token}` } });
+};
+
+const syncDeploymentStatus = async () => {
+  if (isMock()) return null;
+  const session = await getPreviewSession();
+  const { data, error } = await previewState.client.functions.invoke('sync-preview-deployment', { body: {}, headers: { Authorization: `Bearer ${session.access_token}` } });
+  if (error) return null;
+  if (data?.state || data?.job || data?.configurationError) {
+    previewState.deployment = { state: data.state || previewState.deployment.state, job: data.job || previewState.deployment.job, configurationError: data.configurationError || null };
+  }
+  return data;
 };
 
 const loadRemoteData = async () => {
@@ -92,7 +114,7 @@ const loadRemoteData = async () => {
   if (postsError || categoriesError || stateError || jobsError) throw new Error(postsError?.message || categoriesError?.message || stateError?.message || jobsError?.message || 'CMS 데이터를 불러오지 못했습니다.');
   previewState.posts = posts || [];
   previewState.categories = categories || [];
-  previewState.deployment = { state: state || null, job: jobs?.[0] || null };
+  previewState.deployment = { state: state || null, job: jobs?.[0] || null, configurationError: previewState.deployment.configurationError || null };
 };
 
 const writeDraft = () => {
@@ -133,7 +155,7 @@ const openEditor = (id = '') => {
   const publicLink = $('[data-preview-public]');
   const isPublished = post?.status === 'published';
   publicLink.hidden = !isPublished;
-  if (isPublished) publicLink.href = `/${post.content_type === 'health_info' ? 'health-info' : 'treatment-cases'}/${encodeURIComponent(post.slug)}/`;
+  if (isPublished) publicLink.href = new URL(`/${post.content_type === 'health_info' ? 'health-info' : 'treatment-cases'}/${encodeURIComponent(post.slug)}/`, window.location.origin).href;
   $('[data-preview-draft-status]').textContent = draft && !post ? '복구한 임시저장본' : '';
   setView('editor');
 };
@@ -237,10 +259,8 @@ const savePost = async (event) => {
     }
     clearDraft(); previewState.editingId = null; renderList(); setView('list');
     if (value.status === 'published' && !isMock()) {
-      const { data: { session } } = await previewState.client.auth.getSession();
-      if (!session?.access_token) throw new Error('Preview 관리자 세션이 만료되었습니다. 다시 로그인해 주세요.');
-      const { data: publishData, error: publishError } = await previewState.client.functions.invoke('publish-content', { body: { postId: saved.id }, headers: { Authorization: `Bearer ${session.access_token}` } });
-      await loadRemoteData(); renderDeploymentStatus();
+      const { data: publishData, error: publishError } = await requestPreviewDeployment(saved.id);
+      await loadRemoteData(); await syncDeploymentStatus(); renderDeploymentStatus();
       setMessage(publishError ? `발행은 저장됐지만 Preview 배포 요청에 실패했습니다: ${await functionErrorMessage(publishError)}` : `발행 및 Preview 배포를 요청했습니다.${publishData?.status === 'queued' ? ' 현재 배포와 병합됩니다.' : ''} 실제 배포 완료 전까지 공개 완료로 표시하지 않습니다.`, Boolean(publishError));
     } else setMessage(value.status === 'published' ? '모의 발행 상태로 저장되었습니다.' : '저장되었습니다.');
   } catch (error) { setMessage(`저장 실패: ${error.message}`, true); }
@@ -285,9 +305,11 @@ const deletePost = async () => {
       const { error } = await previewState.client.from('posts').delete().eq('id', post.id);
       if (error) throw error;
       await cleanupUnusedMedia(postMedia);
-      await loadRemoteData();
+      const { error: publishError } = await requestPreviewDeployment(post.id);
+      if (publishError) throw new Error(`삭제는 완료됐지만 Preview 배포 요청에 실패했습니다: ${await functionErrorMessage(publishError)}`);
+      await loadRemoteData(); await syncDeploymentStatus();
     }
-    clearDraft(); previewState.editingId = null; renderList(); setView('list'); setMessage('삭제되었습니다.');
+    clearDraft(); previewState.editingId = null; renderList(); setView('list'); setMessage('삭제 후 Preview 배포를 요청했습니다.');
   } catch (error) { setMessage(`삭제 실패: ${error.message}`, true); }
 };
 
@@ -300,7 +322,7 @@ const retryDeployment = async () => {
     if (!session?.access_token) throw new Error('Preview 관리자 세션이 만료되었습니다. 다시 로그인해 주세요.');
     const { data, error } = await previewState.client.functions.invoke('retry-preview-deployment', { body: {}, headers: { Authorization: `Bearer ${session.access_token}` } });
     if (error) throw error;
-    await loadRemoteData(); renderDeploymentStatus();
+    await loadRemoteData(); await syncDeploymentStatus(); renderDeploymentStatus();
     setMessage(data?.status === 'queued' ? '기존 Preview 배포와 병합했습니다.' : 'Preview 배포를 다시 요청했습니다.');
   } catch (error) { setMessage(`Preview 배포 재시도에 실패했습니다: ${await functionErrorMessage(error)}`, true); }
   finally { if (retry) retry.disabled = false; }
@@ -308,11 +330,11 @@ const retryDeployment = async () => {
 
 const showDashboard = async () => {
   try {
-    if (isMock()) previewState.posts = readMockPosts(); else await loadRemoteData();
+    if (isMock()) previewState.posts = readMockPosts(); else { await loadRemoteData(); await syncDeploymentStatus(); }
     setVisible('[data-preview-dashboard]', true); setView('list'); renderList(); renderDeploymentStatus();
     if (!isMock() && !previewState.deploymentTimer) {
       previewState.deploymentTimer = window.setInterval(async () => {
-        try { await loadRemoteData(); renderDeploymentStatus(); } catch { /* Preserve the last known deployment status. */ }
+        try { await loadRemoteData(); await syncDeploymentStatus(); renderDeploymentStatus(); } catch { /* Preserve the last known deployment status. */ }
       }, 10000);
     }
   }
@@ -356,6 +378,8 @@ const boot = async () => {
   $('[data-preview-editor]').addEventListener('submit', savePost);
   $('[data-preview-editor]').addEventListener('input', writeDraft);
   $$('[data-preview-editor-action]').forEach((button) => button.addEventListener('click', () => { previewState.editor.run(button.dataset.previewEditorAction); writeDraft(); }));
+  $('[data-preview-text-color]').addEventListener('click', () => { const color = prompt('HEX 색상을 입력해 주세요. 예: #1d4f3b'); if (color && !previewState.editor.setTextColor(color.trim())) setMessage('색상은 HEX 형식으로 입력해 주세요.', true); else writeDraft(); });
+  $('[data-preview-text-size]').addEventListener('click', () => { const size = prompt('글자 크기를 입력해 주세요. 예: 18'); const value = size ? `${Number.parseInt(size, 10)}px` : ''; if (size && !previewState.editor.setTextSize(value)) setMessage('글자 크기는 12~39 사이의 숫자로 입력해 주세요.', true); else writeDraft(); });
   $('[data-preview-insert-link]').addEventListener('click', () => { const url = prompt('연결할 URL을 입력해 주세요.'); if (url) previewState.editor.addLink(url); });
   $('[data-preview-content-type]').addEventListener('change', renderCategories);
   $('[data-preview-image-input]').addEventListener('change', async (event) => { try { await uploadFeaturedImage(event.target.files?.[0]); } catch (error) { $('[data-preview-image-status]').textContent = error.message; } });
