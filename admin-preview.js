@@ -16,7 +16,7 @@ const createPostSlug = (type, title) => {
   return `${prefix}-${asciiTitle || 'post'}-${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
 };
 const statusLabel = (status) => ({ draft: '임시저장', private: '비공개', published: '발행' }[status] || status);
-const typeLabel = (type) => type === 'health_info' ? '건강정보' : '치료사례';
+const typeLabel = (type) => ({ health_info: '건강정보', treatment_case: '치료사례', hospital_news: '병원 소식' }[type] || '게시글');
 const setVisible = (selector, visible) => { const element = $(selector); if (element) element.hidden = !visible; };
 const setMessage = (text = '', error = false) => { const target = $('[data-preview-message]'); if (target) { target.textContent = text; target.classList.toggle('error', error); } };
 const setView = (view) => { setVisible('[data-preview-list]', view === 'list'); setVisible('[data-preview-editor]', view === 'editor'); };
@@ -174,7 +174,10 @@ const openEditor = (id = '') => {
   const publicLink = $('[data-preview-public]');
   const isPublished = post?.status === 'published';
   publicLink.hidden = !isPublished;
-  if (isPublished) publicLink.href = new URL(`/${post.content_type === 'health_info' ? 'health-info' : 'treatment-cases'}/${encodeURIComponent(routeSlugForPost(post))}/`, window.location.origin).href;
+  if (isPublished) {
+    const directory = ({ health_info: 'health-info', treatment_case: 'treatment-cases', hospital_news: 'news' }[post.content_type] || 'health-info');
+    publicLink.href = new URL(`/${directory}/${encodeURIComponent(routeSlugForPost(post))}/`, window.location.origin).href;
+  }
   $('[data-preview-draft-status]').textContent = draft && !post ? '복구한 임시저장본' : '';
   setView('editor');
 };

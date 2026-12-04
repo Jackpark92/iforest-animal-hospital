@@ -37,9 +37,14 @@ const routeSlug = (slug, id = '') => {
   if (compactId) return `post-${compactId.toLowerCase()}`;
   return `post-${createHash('sha256').update(candidate).digest('hex').slice(0, 16)}`;
 };
-const slugPath = (type, slug, id = '') => type === 'health_info'
-  ? `/health-info/${encodeURIComponent(routeSlug(slug, id))}/`
-  : `/treatment-cases/${encodeURIComponent(routeSlug(slug, id))}/`;
+const contentTypes = {
+  health_info: { directory: 'health-info', label: '건강정보' },
+  treatment_case: { directory: 'treatment-cases', label: '치료사례' },
+  hospital_news: { directory: 'news', label: '병원 소식' }
+};
+const contentTypeInfo = (type) => contentTypes[type] || contentTypes.health_info;
+const contentRootPath = (type) => `/${contentTypeInfo(type).directory}/`;
+const slugPath = (type, slug, id = '') => `${contentRootPath(type)}${encodeURIComponent(routeSlug(slug, id))}/`;
 
 const categorySlug = (name = '') => String(name).trim().toLowerCase().normalize('NFKC')
   .replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
@@ -58,6 +63,30 @@ const normalizedTreatmentCategory = (name = '') => {
 const siteAssetUrl = (path = '') => {
   if (!path || /^https?:\/\//i.test(path)) return path;
   return `/${String(path).replace(/^\/+/, '')}`;
+};
+
+// Naver's desktop, mobile, and PostView URLs all identify the same article in
+// different ways. Compare the stable post number so migrated articles do not
+// remain beside their old external-link cards.
+const normalizeSourceUrl = (value = '') => {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase().replace(/^m\./, '');
+    if (host === 'blog.naver.com') {
+      const pathParts = url.pathname.split('/').filter(Boolean);
+      const postNumber = url.searchParams.get('logNo')
+        || url.searchParams.get('postNo')
+        || pathParts.findLast((part) => /^\d+$/.test(part));
+      if (postNumber) return `naver:${postNumber}`;
+      const blogId = (url.searchParams.get('blogId') || pathParts[0] || '').toLowerCase();
+      return `naver:${blogId}${url.pathname.toLowerCase()}`;
+    }
+    return `${host}${url.pathname.replace(/\/+$/, '').toLowerCase()}`;
+  } catch {
+    return raw.replace(/^https?:\/\/(?:m\.)?/i, '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
+  }
 };
 
 const sanitizePublicHtml = (html = '') => sanitizeHtml(html, {
@@ -181,11 +210,11 @@ const mediaUrl = (media) => {
 
 const siteChrome = () => `<header class="site-header cms-site-header">
   <a class="brand" href="/" aria-label="아이숲동물병원 홈"><img src="/assets/logo-transparent.png" alt="아이숲동물병원 로고"></a>
-  <nav class="desktop-nav" aria-label="주요 메뉴"><a href="/#about-intro">병원안내</a><a href="/#services">진료과목</a><a href="/treatment-cases/">치료사례</a><a href="/health-info/">건강정보</a><a href="/price/">진료안내</a><a href="/#location">오시는 길</a></nav>
+  <nav class="desktop-nav" aria-label="주요 메뉴"><a href="/#about-intro">병원안내</a><a href="/#services">진료과목</a><a href="/treatment-cases/">치료사례</a><a href="/health-info/">건강정보</a><a href="/news/">병원 소식</a><a href="/price/">진료안내</a><a href="/#location">오시는 길</a></nav>
   <a class="header-cta" href="/#visit">진료 예약</a>
 </header>`;
 
-const siteFooter = () => `<footer class="site-footer cms-site-footer"><div><img src="/assets/logo-transparent.png" alt="아이숲동물병원"><p>우리 아이 평생주치의</p></div><div class="footer-info"><p>아이숲동물병원 · 광명시 철산동</p><nav class="footer-links" aria-label="푸터 메뉴"><a href="/health-info/">건강정보</a><a href="/treatment-cases/">치료사례</a><a href="/price/">진료비 안내</a></nav></div></footer>`;
+const siteFooter = () => `<footer class="site-footer cms-site-footer"><div><img src="/assets/logo-transparent.png" alt="아이숲동물병원"><p>우리 아이 평생주치의</p></div><div class="footer-info"><p>아이숲동물병원 · 광명시 철산동</p><nav class="footer-links" aria-label="푸터 메뉴"><a href="/health-info/">건강정보</a><a href="/treatment-cases/">치료사례</a><a href="/news/">병원 소식</a><a href="/price/">진료비 안내</a></nav></div></footer>`;
 
 function postDocument(post) {
   const pagePath = slugPath(post.content_type, post.slug, post.id);
@@ -193,7 +222,7 @@ function postDocument(post) {
   const title = post.seo_title || `${post.title} | 아이숲동물병원`;
   const description = post.seo_description || post.excerpt || post.content_text || '';
   const image = mediaUrl(post.featured_media);
-  const typeLabel = post.content_type === 'health_info' ? '건강정보' : '치료사례';
+  const typeLabel = contentTypeInfo(post.content_type).label;
   const contentHtml = sanitizePublicHtml(post.content_html);
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -226,7 +255,7 @@ function postDocument(post) {
 <body>
   ${siteChrome()}
   <main class="cms-post-page">
-    <nav class="cms-breadcrumb" aria-label="Breadcrumb"><a href="/">홈</a><span>/</span><a href="/${post.content_type === 'health_info' ? 'health-info' : 'treatment-cases'}/">${typeLabel}</a><span>/</span><span>${escapeHtml(post.title)}</span></nav>
+    <nav class="cms-breadcrumb" aria-label="Breadcrumb"><a href="/">홈</a><span>/</span><a href="${contentRootPath(post.content_type)}">${typeLabel}</a><span>/</span><span>${escapeHtml(post.title)}</span></nav>
     <article>
       <p class="cms-post-category">${escapeHtml(post.category?.name || typeLabel)}</p>
       <h1>${escapeHtml(post.title)}</h1>
@@ -234,7 +263,7 @@ function postDocument(post) {
       <p class="cms-post-author">박종민 원장 DVM, M.S.</p>
       ${image ? `<figure class="cms-featured-image"><img src="${escapeHtml(image)}" alt="${escapeHtml(post.featured_media.alt_text || post.title)}" loading="eager"></figure>` : ''}
       <div class="cms-post-content">${contentHtml}</div>
-      <p class="cms-post-return"><a href="/${post.content_type === 'health_info' ? 'health-info' : 'treatment-cases'}/">${typeLabel} 목록으로 돌아가기</a></p>
+      <p class="cms-post-return"><a href="${contentRootPath(post.content_type)}">${typeLabel} 목록으로 돌아가기</a></p>
     </article>
   </main>
   ${siteFooter()}
@@ -243,7 +272,7 @@ function postDocument(post) {
 }
 
 function listingDocument(type, posts, category = null, allCategories = null) {
-  const label = type === 'health_info' ? '건강정보' : '치료사례';
+  const label = contentTypeInfo(type).label;
   const heading = category ? `${category.name} | ${label}` : label;
   const cards = posts.map((post) => {
     const href = post.isLegacy ? post.source_url : slugPath(type, post.slug, post.id);
@@ -252,29 +281,31 @@ function listingDocument(type, posts, category = null, allCategories = null) {
     const imageAlt = post.isLegacy ? post.thumbnail_alt : (post.featured_media?.alt_text || `${post.title} 대표 이미지`);
     return `<li class="cms-list-card"><a href="${escapeHtml(href)}"${external}><span class="cms-list-thumb"><span class="cms-list-fallback-icon" aria-hidden="true">+</span>${image ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(imageAlt)}" loading="lazy" onerror="this.remove()">` : ''}</span><span class="cms-list-copy"><em>${escapeHtml(post.category?.name || label)}</em><strong>${escapeHtml(post.title)}</strong>${post.excerpt ? `<span class="cms-list-excerpt">${escapeHtml(post.excerpt)}</span>` : ''}<small>${post.isLegacy ? '자세히 보기 ↗' : '자세히 보기 →'}</small></span></a></li>`;
   }).join('');
-  const canonicalPath = category ? `/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/category/${encodeURIComponent(category.slug)}/` : `/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/`;
+  const rootPath = contentRootPath(type);
+  const canonicalPath = category ? `${rootPath}category/${encodeURIComponent(category.slug)}/` : rootPath;
   const categories = allCategories || new Map(posts.filter((post) => post.category?.slug).map((post) => [post.category.slug, post.category]));
-  const categoryLinks = [...categories.values()].map((entry) => `<a href="/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/category/${encodeURIComponent(entry.slug)}/">${escapeHtml(entry.name)}</a>`).join('');
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">${previewRobotsMeta}<title>${escapeHtml(heading)} | 아이숲동물병원</title><link rel="canonical" href="${canonicalOrigin}${canonicalPath}"><link rel="stylesheet" href="/styles.css"></head><body>${siteChrome()}<main class="cms-list-page"><p class="cms-post-category">${label}</p><h1>${escapeHtml(heading)}</h1>${categoryLinks ? `<nav class="cms-category-links" aria-label="${label} 카테고리"><a href="/${type === 'health_info' ? 'health-info' : 'treatment-cases'}/">전체</a>${categoryLinks}</nav>` : ''}<ul>${cards || '<li><span>아직 공개된 글이 없습니다.</span></li>'}</ul></main>${siteFooter()}</body></html>`;
+  const categoryLinks = [...categories.values()].map((entry) => `<a href="${rootPath}category/${encodeURIComponent(entry.slug)}/">${escapeHtml(entry.name)}</a>`).join('');
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">${previewRobotsMeta}<title>${escapeHtml(heading)} | 아이숲동물병원</title><link rel="canonical" href="${canonicalOrigin}${canonicalPath}"><link rel="stylesheet" href="/styles.css"></head><body>${siteChrome()}<main class="cms-list-page"><p class="cms-post-category">${label}</p><h1>${escapeHtml(heading)}</h1>${categoryLinks ? `<nav class="cms-category-links" aria-label="${label} 카테고리"><a href="${rootPath}">전체</a>${categoryLinks}</nav>` : ''}<ul>${cards || '<li><span>아직 공개된 글이 없습니다.</span></li>'}</ul></main>${siteFooter()}</body></html>`;
 }
 
 async function generateCmsPages(posts) {
   const legacyCases = await fetchLegacyTreatmentCases();
   const health = posts.filter((post) => post.content_type === 'health_info');
   const cmsCases = posts.filter((post) => post.content_type === 'treatment_case');
+  const news = posts.filter((post) => post.content_type === 'hospital_news');
   for (const post of cmsCases) {
     const name = normalizedTreatmentCategory(post.category?.name || '기타 치료사례');
     post.category = { ...post.category, name, slug: categorySlug(name) };
   }
-  const migratedSources = new Set(cmsCases.map((post) => post.source_url).filter(Boolean));
-  const cases = [...cmsCases, ...legacyCases.filter((post) => !migratedSources.has(post.source_url))];
-  for (const post of [...health, ...cmsCases]) {
+  const migratedSources = new Set(cmsCases.map((post) => normalizeSourceUrl(post.source_url)).filter(Boolean));
+  const cases = [...cmsCases, ...legacyCases.filter((post) => !migratedSources.has(normalizeSourceUrl(post.source_url)))];
+  for (const post of [...health, ...cmsCases, ...news]) {
     const directory = join(output, slugPath(post.content_type, post.slug, post.id));
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, 'index.html'), postDocument(post));
   }
-  for (const [type, entries] of [['health_info', health], ['treatment_case', cases]]) {
-    const directory = join(output, type === 'health_info' ? 'health-info' : 'treatment-cases');
+  for (const [type, entries] of [['health_info', health], ['treatment_case', cases], ['hospital_news', news]]) {
+    const directory = join(output, contentTypeInfo(type).directory);
     await mkdir(directory, { recursive: true });
     const categoryMap = new Map(entries.filter((post) => post.category?.slug).map((post) => [post.category.slug, post.category]));
     await writeFile(join(directory, 'index.html'), listingDocument(type, entries, null, categoryMap));
@@ -292,7 +323,7 @@ async function generateSeoFiles(posts) {
     .map((match) => match[1].replace('https://iforest-animal-hospital.vercel.app', canonicalOrigin))
     // CMS pages are rebuilt from the published database; removing their old
     // entries makes delete/unpublish take effect in the next sitemap.
-    .filter((url) => !new URL(url).pathname.startsWith('/health-info/') && !new URL(url).pathname.startsWith('/treatment-cases/'));
+    .filter((url) => !['/health-info/', '/treatment-cases/', '/news/'].some((path) => new URL(url).pathname.startsWith(path)));
   const generatedUrls = posts.map((post) => `${canonicalOrigin}${slugPath(post.content_type, post.slug, post.id)}`);
   const urls = [...new Set([...existingUrls, ...generatedUrls])];
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((url) => `  <url><loc>${url}</loc></url>`).join('\n')}\n</urlset>\n`;
