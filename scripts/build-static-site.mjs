@@ -163,17 +163,31 @@ async function fetchPublishedPosts() {
   if (!url || !key) return [];
 
   const endpoint = new URL('/rest/v1/posts', url);
-  endpoint.searchParams.set('select', 'id,content_type,slug,title,excerpt,content_html,content_text,seo_title,seo_description,published_at,updated_at,source_url,featured_media:media_assets!posts_featured_media_id_fkey(storage_bucket,storage_path,alt_text),category:categories(name,slug)');
+  endpoint.searchParams.set('select', 'id,content_type,slug,title,excerpt,content_html,content_text,seo_title,seo_description,original_published_at,published_at,updated_at,source_url,featured_media:media_assets!posts_featured_media_id_fkey(storage_bucket,storage_path,alt_text),category:categories(name,slug)');
   endpoint.searchParams.set('status', 'eq.published');
   endpoint.searchParams.set('published_at', 'not.is.null');
-  endpoint.searchParams.set('order', 'published_at.desc');
 
   const response = await fetch(endpoint, {
     headers: { apikey: key, Authorization: `Bearer ${key}` }
   });
   if (!response.ok) throw new Error(`Published CMS posts could not be read (${response.status}).`);
-  return response.json();
+  const posts = await response.json();
+  return sortByPublicationDate(posts);
 }
+
+// Imported posts retain their original Naver publication date. CMS-only posts
+// use their first publication date, which the editor keeps unchanged on edits.
+// updated_at and migration timestamps must never reorder public listings.
+const publicationDate = (post) => post.original_published_at || post.published_at || '';
+const sortByPublicationDate = (posts) => [...posts].sort((left, right) => {
+  const leftTime = Date.parse(publicationDate(left));
+  const rightTime = Date.parse(publicationDate(right));
+  const leftHasDate = Number.isFinite(leftTime);
+  const rightHasDate = Number.isFinite(rightTime);
+  if (leftHasDate && rightHasDate && leftTime !== rightTime) return rightTime - leftTime;
+  if (leftHasDate !== rightHasDate) return leftHasDate ? -1 : 1;
+  return String(right.id || '').localeCompare(String(left.id || ''));
+});
 
 async function fetchLegacyTreatmentCases() {
   const context = { window: {} };
@@ -195,6 +209,7 @@ async function fetchLegacyTreatmentCases() {
       title: item.title,
       excerpt: item.description || item.summary || item.subtitle || '',
       source_url: item.blogUrl || item.sourceUrl || item.detailUrl || '',
+      original_published_at: item.originalPublishedAt || item.publishedAt || item.published_at || item.date || '',
       thumbnail: siteAssetUrl(item.thumbnail || item.images?.[0]?.src || ''),
       thumbnail_alt: item.thumbnailAlt || `${item.title} 대표 이미지`,
       category: { name, slug: categorySlug(name) },
@@ -229,7 +244,7 @@ function postDocument(post) {
     '@type': post.content_type === 'health_info' ? 'BlogPosting' : 'Article',
     headline: post.title,
     description,
-    datePublished: post.published_at,
+    datePublished: publicationDate(post),
     dateModified: post.updated_at || post.published_at,
     mainEntityOfPage: canonical,
     image: image || undefined,
@@ -290,15 +305,15 @@ function listingDocument(type, posts, category = null, allCategories = null) {
 
 async function generateCmsPages(posts) {
   const legacyCases = await fetchLegacyTreatmentCases();
-  const health = posts.filter((post) => post.content_type === 'health_info');
-  const cmsCases = posts.filter((post) => post.content_type === 'treatment_case');
-  const news = posts.filter((post) => post.content_type === 'hospital_news');
+  const health = sortByPublicationDate(posts.filter((post) => post.content_type === 'health_info'));
+  const cmsCases = sortByPublicationDate(posts.filter((post) => post.content_type === 'treatment_case'));
+  const news = sortByPublicationDate(posts.filter((post) => post.content_type === 'hospital_news'));
   for (const post of cmsCases) {
     const name = normalizedTreatmentCategory(post.category?.name || '기타 치료사례');
     post.category = { ...post.category, name, slug: categorySlug(name) };
   }
   const migratedSources = new Set(cmsCases.map((post) => normalizeSourceUrl(post.source_url)).filter(Boolean));
-  const cases = [...cmsCases, ...legacyCases.filter((post) => !migratedSources.has(normalizeSourceUrl(post.source_url)))];
+  const cases = sortByPublicationDate([...cmsCases, ...legacyCases.filter((post) => !migratedSources.has(normalizeSourceUrl(post.source_url)))]);
   for (const post of [...health, ...cmsCases, ...news]) {
     const directory = join(output, slugPath(post.content_type, post.slug, post.id));
     await mkdir(directory, { recursive: true });
