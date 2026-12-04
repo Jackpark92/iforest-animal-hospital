@@ -64,6 +64,19 @@ const treatmentCategoryNames = new Map([
   ['치과', '치과'], ['고양이특화진료', '고양이 특화진료'], ['고양이진료', '고양이 특화진료'],
   ['심장·건강검진', '심장·건강검진'], ['심장건강검진', '심장·건강검진'], ['안과', '안과']
 ].map(([key, value]) => [key.replace(/[\s·ㆍ]/g, ''), value]));
+const treatmentCategoryOrder = ['정형외과', '일반외과·종양수술', '치과', '내과·노령질환', '심장·건강검진', '안과', '고양이 특화진료'];
+const treatmentText = (post = {}) => [post.title, post.excerpt, post.content_text, post.content_html].filter(Boolean).join(' ').toLowerCase();
+const treatmentCategoryFromContent = (post = {}) => {
+  const text = treatmentText(post);
+  if (/(치아|치주|구내염|스케일링|발치|치근|치아흡수)/.test(text)) return '치과';
+  if (/(각막|안과|안구|포도막|녹내장|결막|안충|눈\s*질환)/.test(text)) return '안과';
+  if (/(슬개|십자인대|골절|고관절|관절|tplo|ctwo|정형)/i.test(text)) return '정형외과';
+  if (/(심장|심부전|폐수종|심장초음파)/.test(text)) return '심장·건강검진';
+  if (/(자궁축농|유선종양|비장종양|방광결석|이물|내시경|종양|크라이오|냉동치료)/.test(text)) return '일반외과·종양수술';
+  if (/(쿠싱|당뇨|갑상선|외이염|피부염|인슐린|간질환|췌장염|내과|호르몬)/.test(text)) return '내과·노령질환';
+  if (/(고양이|묘|신부전|신장병|요로|배뇨|귀진드기|아세트아미노펜|피부사상균)/.test(text)) return '고양이 특화진료';
+  return '';
+};
 const normalizedTreatmentCategory = (name = '') => {
   const key = String(name).replace(/[\s·ㆍ]/g, '');
   return treatmentCategoryNames.get(key) || String(name).trim();
@@ -74,7 +87,7 @@ const isHospitalNewsPost = (post) => post.content_type === 'hospital_news'
   || hospitalNewsCategoryKeys.has(categoryNameKey(post.category?.name));
 const publicContentType = (post) => isHospitalNewsPost(post) ? 'hospital_news' : post.content_type;
 const categoryOrder = {
-  treatment_case: ['정형외과', '일반외과·종양수술', '치과', '내과·노령질환', '심장·건강검진', '안과', '고양이특화진료', '기타치료사례'],
+  treatment_case: ['정형외과', '일반외과종양수술', '치과', '내과노령질환', '심장건강검진', '안과', '고양이특화진료'],
   health_info: ['강아지건강정보', '고양이건강정보', '외과및수술칼럼', '내과및노령질환', '예방및건강검진']
 };
 const orderedCategories = (categories, type) => {
@@ -230,7 +243,9 @@ async function fetchLegacyTreatmentCases() {
     if (id) byId.set(id, item);
   }
   return [...byId.values()].map((item) => {
-    const name = normalizedTreatmentCategory((item.categories || [item.category]).filter(Boolean)[0] || '기타 치료사례');
+    const rawCategory = (item.categories || [item.category]).filter(Boolean)[0] || '';
+    const name = normalizedTreatmentCategory(rawCategory);
+    const category = treatmentCategoryOrder.includes(name) ? name : treatmentCategoryFromContent(item);
     return {
       id: `legacy:${item.id || item.slug}`,
       slug: item.id || item.slug,
@@ -240,7 +255,7 @@ async function fetchLegacyTreatmentCases() {
       original_published_at: item.originalPublishedAt || item.publishedAt || item.published_at || item.date || '',
       thumbnail: siteAssetUrl(item.thumbnail || item.images?.[0]?.src || ''),
       thumbnail_alt: item.thumbnailAlt || `${item.title} 대표 이미지`,
-      category: { name, slug: categorySlug(name) },
+      category: category ? { name: category, slug: categorySlug(category) } : null,
       isLegacy: true,
     };
   });
@@ -338,8 +353,9 @@ async function generateCmsPages(posts) {
   const cmsCases = sortByPublicationDate(posts.filter((post) => publicContentType(post) === 'treatment_case'));
   const news = sortByPublicationDate(posts.filter((post) => publicContentType(post) === 'hospital_news'));
   for (const post of cmsCases) {
-    const name = normalizedTreatmentCategory(post.category?.name || '기타 치료사례');
-    post.category = { ...post.category, name, slug: categorySlug(name) };
+    const name = normalizedTreatmentCategory(post.category?.name || '');
+    const category = treatmentCategoryOrder.includes(name) ? name : treatmentCategoryFromContent(post);
+    post.category = category ? { ...post.category, name: category, slug: categorySlug(category) } : null;
   }
   const migratedSources = new Set(cmsCases.map((post) => normalizeSourceUrl(post.source_url)).filter(Boolean));
   const cases = sortByPublicationDate([...cmsCases, ...legacyCases.filter((post) => !migratedSources.has(normalizeSourceUrl(post.source_url)))]);

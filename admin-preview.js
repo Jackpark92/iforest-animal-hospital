@@ -45,6 +45,11 @@ const seedPosts = () => ([
   { id: 'mock-health-1', content_type: 'health_info', title: '강아지 정기 건강검진 안내', excerpt: '건강 상태에 따른 정기 검진의 중요성', content_text: '모의 건강정보 본문', status: 'draft', updated_at: new Date().toISOString() },
   { id: 'mock-case-1', content_type: 'treatment_case', title: '고양이 만성신장병 진단과 관리', excerpt: '혈액검사와 초음파를 통한 평가', content_text: '모의 치료사례 본문', status: 'private', updated_at: new Date().toISOString() }
 ]);
+const seedCategories = () => ([
+  ['health_info', '강아지 건강정보'], ['health_info', '고양이 건강정보'], ['health_info', '외과 및 수술 칼럼'], ['health_info', '내과 및 노령질환'], ['health_info', '예방 및 건강검진'],
+  ['treatment_case', '정형외과'], ['treatment_case', '일반외과·종양수술'], ['treatment_case', '치과'], ['treatment_case', '내과·노령질환'], ['treatment_case', '심장·건강검진'], ['treatment_case', '안과'], ['treatment_case', '고양이 특화진료'],
+  ['hospital_news', '병원 소식']
+].map(([content_type, name], index) => ({ id: `mock-category-${content_type}-${index}`, content_type, name, sort_order: index, is_active: true })));
 const isMock = () => previewConfig.mode === 'mock';
 const readMockPosts = () => { try { return JSON.parse(localStorage.getItem(previewStoreKey)) || seedPosts(); } catch { return seedPosts(); } };
 const saveMockPosts = () => localStorage.setItem(previewStoreKey, JSON.stringify(previewState.posts));
@@ -70,8 +75,10 @@ const renderCategories = () => {
   if (!select) return;
   const type = $('[data-preview-content-type]')?.value;
   const current = select.value;
-  const categories = previewState.categories.filter((entry) => entry.content_type === type && entry.is_active !== false);
-  select.innerHTML = '<option value="">미분류</option>' + categories.map((entry) => `<option value="${entry.id}">${escapeText(entry.name)}</option>`).join('');
+  const categories = previewState.categories
+    .filter((entry) => entry.content_type === type && entry.is_active !== false)
+    .sort((left, right) => Number(left.sort_order || 0) - Number(right.sort_order || 0) || String(left.name).localeCompare(String(right.name), 'ko'));
+  select.innerHTML = '<option value="" disabled>카테고리를 선택해 주세요</option>' + categories.map((entry) => `<option value="${entry.id}">${escapeText(entry.name)}</option>`).join('');
   select.value = categories.some((entry) => entry.id === current) ? current : '';
 };
 
@@ -287,6 +294,11 @@ const savePost = async (event) => {
   const value = Object.fromEntries(new FormData(form));
   const title = value.title.trim();
   if (!title) return;
+  if (!value.categoryId) {
+    setMessage('카테고리를 선택해 주세요.', true);
+    form.elements.categoryId.focus();
+    return;
+  }
   const contentHtml = getEditorHtml();
   const content = getEditorText().trim();
   const now = new Date().toISOString();
@@ -392,7 +404,7 @@ const retryDeployment = async () => {
 
 const showDashboard = async () => {
   try {
-    if (isMock()) previewState.posts = readMockPosts(); else { await loadRemoteData(); await syncDeploymentStatus(); }
+    if (isMock()) { previewState.posts = readMockPosts(); previewState.categories = seedCategories(); } else { await loadRemoteData(); await syncDeploymentStatus(); }
     setVisible('[data-preview-dashboard]', true); setView('list'); renderList(); renderDeploymentStatus();
     if (!isMock() && !previewState.deploymentTimer) {
       previewState.deploymentTimer = window.setInterval(async () => {
