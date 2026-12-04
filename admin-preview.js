@@ -17,6 +17,18 @@ const createPostSlug = (type, title) => {
 };
 const statusLabel = (status) => ({ draft: '임시저장', private: '비공개', published: '발행' }[status] || status);
 const typeLabel = (type) => ({ health_info: '건강정보', treatment_case: '치료사례', hospital_news: '병원 소식' }[type] || '게시글');
+const localDateTimeValue = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const offset = date.getTimezoneOffset() * 60_000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+};
+const isoDateOrNull = (value) => {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+};
 const setVisible = (selector, visible) => { const element = $(selector); if (element) element.hidden = !visible; };
 const setMessage = (text = '', error = false) => { const target = $('[data-preview-message]'); if (target) { target.textContent = text; target.classList.toggle('error', error); } };
 const setView = (view) => { setVisible('[data-preview-list]', view === 'list'); setVisible('[data-preview-editor]', view === 'editor'); };
@@ -162,6 +174,8 @@ const openEditor = (id = '') => {
     form.elements.categoryId.value = data.category_id || data.categoryId || '';
     form.elements.title.value = data.title || '';
     form.elements.excerpt.value = data.excerpt || '';
+    form.elements.sourceUrl.value = data.source_url || data.sourceUrl || '';
+    form.elements.originalPublishedAt.value = localDateTimeValue(data.original_published_at || data.originalPublishedAt);
     setEditorHtml(data.content_html || data.contentHtml || plainTextToHtml(data.content_text || data.content || ''));
     form.elements.status.value = data.status || 'draft';
     form.elements.imageAlt.value = data.featured_media?.alt_text || data.imageAlt || '';
@@ -268,7 +282,7 @@ const savePost = async (event) => {
   const content = getEditorText().trim();
   const now = new Date().toISOString();
   const previous = previewState.posts.find((entry) => entry.id === previewState.editingId);
-  const payload = { content_type: value.contentType, slug: previous?.slug || createPostSlug(value.contentType, title), category_id: value.categoryId || null, title, excerpt: value.excerpt.trim(), content_json: getEditorJson(), content_html: contentHtml, content_text: content, featured_media_id: previewState.featuredMedia?.id || previous?.featured_media_id || null, status: value.status, published_at: value.status === 'published' ? (previous?.published_at || now) : null, updated_by: previewState.user?.id || null, updated_at: now };
+  const payload = { content_type: value.contentType, slug: previous?.slug || createPostSlug(value.contentType, title), category_id: value.categoryId || null, title, excerpt: value.excerpt.trim(), source_url: value.sourceUrl.trim() || null, original_published_at: isoDateOrNull(value.originalPublishedAt), content_json: getEditorJson(), content_html: contentHtml, content_text: content, featured_media_id: previewState.featuredMedia?.id || previous?.featured_media_id || null, status: value.status, published_at: value.status === 'published' ? (previous?.published_at || now) : null, updated_by: previewState.user?.id || null, updated_at: now };
   try {
     let saved;
     if (isMock()) {
