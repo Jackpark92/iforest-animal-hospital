@@ -48,6 +48,12 @@
           <section class="admin-upload-box"><div><h3>본문 이미지</h3><p>이미지와 ALT 텍스트를 입력하면 현재 커서 위치에 삽입됩니다.</p></div><label class="admin-file-drop"><input type="file" accept="image/jpeg,image/png,image/webp,image/avif" data-preview-body-image-input><span>본문 이미지 선택</span></label><label class="admin-wide-field">본문 이미지 ALT 텍스트<input name="bodyImageAlt" maxlength="180"></label><div class="admin-upload-progress" data-preview-body-image-status></div></section>
           <label class="admin-wide-field">공개 상태<select name="status"><option value="draft">임시저장</option><option value="private">비공개</option><option value="published">발행</option></select></label>
         </form>
+        <dialog class="admin-draft-preview-modal" data-preview-draft-modal aria-labelledby="draft-preview-title">
+          <section class="admin-draft-preview-panel">
+            <header class="admin-draft-preview-head"><div><p class="eyebrow">IFOREST CMS PREVIEW</p><h2 id="draft-preview-title">작성 중 미리보기</h2></div><button class="button ghost" type="button" data-preview-draft-close>닫기</button></header>
+            <div class="admin-draft-preview-body" data-preview-draft-modal-content></div>
+          </section>
+        </dialog>
       </section>
     </main>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>

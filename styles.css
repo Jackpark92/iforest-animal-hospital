@@ -6191,6 +6191,25 @@ address {
 .cms-list-excerpt { overflow: hidden; color: #6e7771; font-size: 14px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
 .cms-list-copy small { margin-top: 2px; color: var(--green-dark); font-size: 13px; font-weight: 800; }
 
+/* The editor preview reuses the generated-post typography without opening a new tab. */
+.admin-draft-preview-modal { width: min(1180px, calc(100vw - 32px)); height: min(900px, calc(100dvh - 32px)); max-width: none; max-height: none; padding: 0; overflow: hidden; border: 0; border-radius: 10px; background: #fff; box-shadow: 0 24px 70px rgba(12, 44, 30, 0.28); }
+.admin-draft-preview-modal::backdrop { background: rgba(18, 33, 25, 0.62); }
+.admin-draft-preview-panel { display: grid; height: 100%; grid-template-rows: auto minmax(0, 1fr); }
+.admin-draft-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 24px; border-bottom: 1px solid #dce7df; background: #fff; }
+.admin-draft-preview-head .eyebrow { margin: 0 0 4px; }
+.admin-draft-preview-head h2 { margin: 0; color: var(--green-dark); font-size: 20px; }
+.admin-draft-preview-body { min-height: 0; overflow: auto; background: #fff; }
+.admin-draft-preview-body .site-header { min-height: auto; padding: 18px max(28px, calc((100% - 1120px) / 2)); }
+.admin-draft-preview-body .site-header .desktop-nav span { color: var(--text); font-size: 14px; font-weight: 700; }
+.admin-draft-preview-body .cms-post-page { padding-top: 56px; }
+
+@media (max-width: 768px) {
+  .admin-draft-preview-modal { width: calc(100vw - 16px); height: calc(100dvh - 16px); border-radius: 8px; }
+  .admin-draft-preview-head { padding: 14px 16px; }
+  .admin-draft-preview-head h2 { font-size: 18px; }
+  .admin-draft-preview-body .site-header { padding: 14px 18px; }
+}
+
 @media (max-width: 768px) {
   .cms-site-header .desktop-nav,
   .cms-site-header .header-cta { display: none; }

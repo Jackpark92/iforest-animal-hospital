@@ -5,6 +5,8 @@ const previewSessionKey = 'iforest-cms-preview-session';
 const previewDraftKey = 'iforest-cms-preview-draft';
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const previewBaseUrl = () => String(previewConfig.previewBaseUrl || window.location.origin).replace(/\/$/, '');
+const previewUrl = (path = '/') => new URL(path, `${previewBaseUrl()}/`).href;
 const escapeText = (value = '') => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
 const isSafeRouteSlug = (value) => Boolean(value) && encodeURIComponent(value).length <= 96;
 const routeSlugForPost = (post) => isSafeRouteSlug(post?.slug)
@@ -103,8 +105,8 @@ const renderDeploymentStatus = () => {
     : (job?.requested_revision || state?.requested_revision);
   copy.textContent = `${statusCopy[job?.status] || '배포 상태를 확인하고 있습니다.'}${revision ? ` (rev. ${revision})` : ''}${configurationError ? ` ${configurationError}` : ''}`;
   section.hidden = false;
-  link.hidden = !job?.deployment_url;
-  if (job?.deployment_url) link.href = job.deployment_url.startsWith('http') ? job.deployment_url : `https://${job.deployment_url}`;
+  link.hidden = !job;
+  if (job) link.href = previewUrl('/');
   retry.hidden = !['queued', 'failed', 'canceled'].includes(job?.status);
 };
 
@@ -190,7 +192,7 @@ const openEditor = (id = '') => {
   publicLink.hidden = !isPublished;
   if (isPublished) {
     const directory = ({ health_info: 'health-info', treatment_case: 'treatment-cases', hospital_news: 'news' }[post.content_type] || 'health-info');
-    publicLink.href = new URL(`/${directory}/${encodeURIComponent(routeSlugForPost(post))}/`, window.location.origin).href;
+    publicLink.href = previewUrl(`/${directory}/${encodeURIComponent(routeSlugForPost(post))}/`);
   }
   $('[data-preview-draft-status]').textContent = draft && !post ? '복구한 임시저장본' : '';
   setView('editor');
@@ -257,19 +259,26 @@ const uploadBodyImage = async (file) => {
 
 const showDraftPreview = () => {
   const form = $('[data-preview-editor]');
-  const previewWindow = window.open('', '_blank');
-  if (!previewWindow) { setMessage('브라우저에서 새 탭 열기를 허용해 주세요.', true); return; }
+  const modal = $('[data-preview-draft-modal]');
+  const target = $('[data-preview-draft-modal-content]');
+  if (!modal || !target) return;
   const title = form.elements.title.value.trim() || '제목 없는 글';
   const excerpt = form.elements.excerpt.value.trim();
   const type = form.elements.contentType.value;
-  const category = form.elements.categoryId.selectedOptions[0]?.textContent || (type === 'health_info' ? '건강정보' : '치료사례');
+  const category = form.elements.categoryId.selectedOptions[0]?.textContent || typeLabel(type);
   const image = mediaPublicUrl(previewState.featuredMedia);
   const imageAlt = form.elements.imageAlt.value.trim() || `${title} 대표 이미지`;
-  const stylesheet = new URL('styles.css', window.location.href).href;
   const content = getEditorHtml().replaceAll('</script', '<\\/script');
-  previewWindow.document.open();
-  previewWindow.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeText(title)} | 미리보기</title><link rel="stylesheet" href="${stylesheet}"></head><body><header class="site-header cms-site-header"><a class="brand" href="#" aria-label="아이숲동물병원"><img src="${new URL('assets/logo-transparent.png', window.location.href).href}" alt="아이숲동물병원 로고"></a></header><main class="cms-post-page"><article><p class="cms-post-category">${escapeText(category)}</p><h1>${escapeText(title)}</h1>${excerpt ? `<p class="cms-post-excerpt">${escapeText(excerpt)}</p>` : ''}<p class="cms-post-author">박종민 원장 DVM, M.S.</p>${image ? `<figure class="cms-featured-image"><img src="${escapeText(image)}" alt="${escapeText(imageAlt)}"></figure>` : ''}<div class="cms-post-content">${content}</div></article></main></body></html>`);
-  previewWindow.document.close();
+  target.innerHTML = `<header class="site-header cms-site-header"><a class="brand" href="#" aria-label="아이숲동물병원"><img src="${previewUrl('/assets/logo-transparent.png')}" alt="아이숲동물병원 로고"></a><nav class="desktop-nav" aria-label="주요 메뉴"><span>병원안내</span><span>진료과목</span><span>치료사례</span><span>건강정보</span><span>병원 소식</span><span>진료안내</span></nav></header><main class="cms-post-page"><article><p class="cms-post-category">${escapeText(category)}</p><h1>${escapeText(title)}</h1>${excerpt ? `<p class="cms-post-excerpt">${escapeText(excerpt)}</p>` : ''}<p class="cms-post-author">박종민 원장 DVM, M.S.</p>${image ? `<figure class="cms-featured-image"><img src="${escapeText(image)}" alt="${escapeText(imageAlt)}"></figure>` : ''}<div class="cms-post-content">${content}</div></article></main>`;
+  if (typeof modal.showModal === 'function') modal.showModal();
+  else modal.setAttribute('open', '');
+};
+
+const closeDraftPreview = () => {
+  const modal = $('[data-preview-draft-modal]');
+  if (!modal) return;
+  if (typeof modal.close === 'function') modal.close();
+  else modal.removeAttribute('open');
 };
 
 const savePost = async (event) => {
@@ -432,6 +441,8 @@ const boot = async () => {
   $('[data-preview-editor]').addEventListener('input', writeDraft);
   $$('[data-preview-editor-action]').forEach((button) => button.addEventListener('click', () => { previewState.editor.run(button.dataset.previewEditorAction); writeDraft(); }));
   $('[data-preview-draft-preview]').addEventListener('click', showDraftPreview);
+  $('[data-preview-draft-close]').addEventListener('click', closeDraftPreview);
+  $('[data-preview-draft-modal]').addEventListener('click', (event) => { if (event.target === event.currentTarget) closeDraftPreview(); });
   $('[data-preview-text-color]').addEventListener('click', () => { const color = prompt('HEX 색상을 입력해 주세요. 예: #1d4f3b'); if (color && !previewState.editor.setTextColor(color.trim())) setMessage('색상은 HEX 형식으로 입력해 주세요.', true); else writeDraft(); });
   $('[data-preview-text-size]').addEventListener('click', () => { const size = prompt('글자 크기를 입력해 주세요. 예: 18'); const value = size ? `${Number.parseInt(size, 10)}px` : ''; if (size && !previewState.editor.setTextSize(value)) setMessage('글자 크기는 12~39 사이의 숫자로 입력해 주세요.', true); else writeDraft(); });
   $('[data-preview-insert-link]').addEventListener('click', () => { const url = prompt('연결할 URL을 입력해 주세요.'); if (url) previewState.editor.addLink(url); });
