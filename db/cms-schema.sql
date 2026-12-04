@@ -37,7 +37,7 @@ create table if not exists public.media_assets (
   storage_bucket text not null default 'cms-media',
   storage_path text not null unique,
   original_filename text not null,
-  mime_type text not null check (mime_type in ('image/jpeg', 'image/png', 'image/webp', 'image/avif')),
+  mime_type text not null check (mime_type in ('image/jpeg', 'image/png', 'image/webp', 'image/avif', 'video/mp4')),
   byte_size bigint not null check (byte_size > 0 and byte_size <= 10485760),
   width integer check (width > 0),
   height integer check (height > 0),
@@ -284,8 +284,8 @@ values (
   'cms-media',
   'cms-media',
   true,
-  10485760,
-  array['image/jpeg', 'image/png', 'image/webp', 'image/avif']
+  26214400,
+  array['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'video/mp4']
 )
 on conflict (id) do update
 set public = excluded.public,

@@ -130,10 +130,11 @@ const normalizeSourceUrl = (value = '') => {
 };
 
 const sanitizePublicHtml = (html = '') => sanitizeHtml(html, {
-  allowedTags: ['p', 'h2', 'h3', 'h4', 'strong', 'b', 'em', 'i', 'u', 's', 'ul', 'ol', 'li', 'blockquote', 'hr', 'br', 'a', 'img', 'figure', 'figcaption', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'span', 'iframe'],
+  allowedTags: ['p', 'h2', 'h3', 'h4', 'strong', 'b', 'em', 'i', 'u', 's', 'ul', 'ol', 'li', 'blockquote', 'hr', 'br', 'a', 'img', 'video', 'figure', 'figcaption', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'span', 'iframe'],
   allowedAttributes: {
     a: ['href', 'target', 'rel', 'title'],
     img: ['src', 'alt', 'width', 'height', 'loading'],
+    video: ['src', 'controls', 'preload', 'playsinline', 'width', 'height'],
     iframe: ['src', 'title', 'width', 'height', 'allow', 'allowfullscreen', 'frameborder'],
     '*': ['class', 'data-align'],
     span: ['class', 'style'],
@@ -146,14 +147,15 @@ const sanitizePublicHtml = (html = '') => sanitizeHtml(html, {
     }
   },
   allowedSchemes: ['http', 'https', 'mailto'],
-  allowedSchemesByTag: { img: ['http', 'https'], iframe: ['https'] },
+  allowedSchemesByTag: { img: ['http', 'https'], video: ['http', 'https'], iframe: ['https'] },
   allowedIframeHostnames: ['www.youtube.com', 'youtube.com', 'player.vimeo.com'],
   transformTags: {
     a: (tagName, attribs) => ({
       tagName,
       attribs: { ...attribs, target: '_blank', rel: 'noopener noreferrer' }
     }),
-    img: (tagName, attribs) => ({ tagName, attribs: { ...attribs, loading: 'lazy' } })
+    img: (tagName, attribs) => ({ tagName, attribs: { ...attribs, loading: 'lazy' } }),
+    video: (tagName, attribs) => ({ tagName, attribs: { ...attribs, controls: 'controls', preload: 'metadata', playsinline: 'playsinline' } })
   }
 });
 

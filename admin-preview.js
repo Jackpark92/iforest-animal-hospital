@@ -218,6 +218,15 @@ const fileHash = async (file) => {
   return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 };
 const isValidImage = (file) => file && ['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.type) && file.size <= 10 * 1024 * 1024;
+const isValidVideo = (file) => file?.type === 'video/mp4' && file.size <= 25 * 1024 * 1024;
+const videoDuration = (file) => new Promise((resolve, reject) => {
+  const video = document.createElement('video');
+  const url = URL.createObjectURL(file);
+  video.preload = 'metadata';
+  video.onloadedmetadata = () => { URL.revokeObjectURL(url); resolve(video.duration); };
+  video.onerror = () => { URL.revokeObjectURL(url); reject(new Error('동영상 길이를 확인하지 못했습니다.')); };
+  video.src = url;
+});
 
 const uploadFeaturedImage = async (file) => {
   if (!isValidImage(file)) throw new Error('대표 이미지는 JPG, PNG, WebP, AVIF 형식의 10MB 이하 파일만 가능합니다.');
@@ -262,6 +271,37 @@ const uploadBodyImage = async (file) => {
   previewState.bodyMedia.push({ ...media, alt_text: alt || media.alt_text, url: publicUrl.publicUrl });
   previewState.editor.addImage({ src: publicUrl.publicUrl, alt: alt || media.alt_text });
   $('[data-preview-body-image-status]').textContent = '본문 이미지 업로드 및 삽입 완료';
+};
+
+const uploadBodyVideo = async (file) => {
+  const status = $('[data-preview-body-video-status]');
+  if (!isValidVideo(file)) throw new Error('본문 동영상은 MP4 형식의 25MB 이하 파일만 가능합니다. 1분 이내 영상으로 준비해 주세요.');
+  status.textContent = '동영상을 확인하고 있습니다.';
+  const duration = await videoDuration(file);
+  if (!Number.isFinite(duration) || duration > 60) throw new Error('본문 동영상은 1분 이내만 업로드할 수 있습니다.');
+  if (isMock()) {
+    const video = { id: `mock-video-${Date.now()}`, alt_text: file.name, url: `https://example.invalid/${encodeURIComponent(file.name)}` };
+    previewState.bodyMedia.push(video); previewState.editor.addVideo({ src: video.url });
+    status.textContent = '모의 동영상이 본문에 삽입되었습니다.';
+    return;
+  }
+  const sha256 = await fileHash(file);
+  const { data: existingMedia, error: existingError } = await previewState.client.from('media_assets').select('*').eq('sha256', sha256).maybeSingle();
+  if (existingError) throw existingError;
+  let media = existingMedia;
+  if (!media) {
+    const path = `preview/${previewState.user.id}/${Date.now()}-${crypto.randomUUID()}.mp4`;
+    status.textContent = '동영상을 업로드하고 있습니다.';
+    const { error: uploadError } = await previewState.client.storage.from('cms-media').upload(path, file, { upsert: false, contentType: 'video/mp4', cacheControl: '31536000' });
+    if (uploadError) throw uploadError;
+    const { data, error } = await previewState.client.from('media_assets').insert({ storage_bucket: 'cms-media', storage_path: path, original_filename: file.name, mime_type: 'video/mp4', byte_size: file.size, alt_text: '', sha256, created_by: previewState.user.id }).select().single();
+    if (error) throw error;
+    media = data;
+  }
+  const url = mediaPublicUrl(media);
+  previewState.bodyMedia.push({ ...media, url });
+  if (!previewState.editor.addVideo({ src: url })) throw new Error('동영상을 본문에 삽입하지 못했습니다.');
+  status.textContent = existingMedia ? '기존 동영상을 본문에 다시 삽입했습니다.' : '동영상 업로드 및 본문 삽입 완료';
 };
 
 const showDraftPreview = () => {
@@ -456,11 +496,13 @@ const boot = async () => {
   $('[data-preview-draft-close]').addEventListener('click', closeDraftPreview);
   $('[data-preview-draft-modal]').addEventListener('click', (event) => { if (event.target === event.currentTarget) closeDraftPreview(); });
   $('[data-preview-text-color]').addEventListener('click', () => { const color = prompt('HEX 색상을 입력해 주세요. 예: #1d4f3b'); if (color && !previewState.editor.setTextColor(color.trim())) setMessage('색상은 HEX 형식으로 입력해 주세요.', true); else writeDraft(); });
-  $('[data-preview-text-size]').addEventListener('click', () => { const size = prompt('글자 크기를 입력해 주세요. 예: 18'); const value = size ? `${Number.parseInt(size, 10)}px` : ''; if (size && !previewState.editor.setTextSize(value)) setMessage('글자 크기는 12~39 사이의 숫자로 입력해 주세요.', true); else writeDraft(); });
+  $('[data-preview-text-size]').addEventListener('change', (event) => { const value = event.target.value; if (value && !previewState.editor.setTextSize(value)) setMessage('선택한 글자 크기를 적용하지 못했습니다.', true); else writeDraft(); });
+  $('[data-preview-text-size-reset]').addEventListener('click', () => { previewState.editor.clearTextSize(); $('[data-preview-text-size]').value = ''; writeDraft(); });
   $('[data-preview-insert-link]').addEventListener('click', () => { const url = prompt('연결할 URL을 입력해 주세요.'); if (url) previewState.editor.addLink(url); });
   $('[data-preview-content-type]').addEventListener('change', renderCategories);
   $('[data-preview-image-input]').addEventListener('change', async (event) => { try { await uploadFeaturedImage(event.target.files?.[0]); } catch (error) { $('[data-preview-image-status]').textContent = error.message; } });
   $('[data-preview-body-image-input]').addEventListener('change', async (event) => { try { await uploadBodyImage(event.target.files?.[0]); } catch (error) { $('[data-preview-body-image-status]').textContent = error.message; } });
+  $('[data-preview-body-video-input]').addEventListener('change', async (event) => { try { await uploadBodyVideo(event.target.files?.[0]); } catch (error) { $('[data-preview-body-video-status]').textContent = error.message; } });
   $('[data-preview-delete]').addEventListener('click', deletePost);
   $('[data-preview-type-filter]').addEventListener('change', (event) => { previewState.filters.type = event.target.value; renderList(); });
   $('[data-preview-status-filter]').addEventListener('change', (event) => { previewState.filters.status = event.target.value; renderList(); });

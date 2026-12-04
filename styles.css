@@ -3934,6 +3934,28 @@ address {
   gap: 7px;
 }
 
+.editor-size-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 10px;
+  color: var(--green-dark);
+  font-size: 13px;
+  font-weight: 850;
+  background: var(--green-soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.editor-size-control select {
+  min-height: 26px;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+}
+
 .rich-editor {
   min-height: 360px;
   padding: 18px;
@@ -3950,7 +3972,9 @@ address {
 }
 
 .rich-editor img,
-.admin-preview img {
+.rich-editor video,
+.admin-preview img,
+.admin-preview video {
   max-height: 520px;
   object-fit: contain;
   background: #fff;
@@ -6126,13 +6150,15 @@ address {
 }
 
 .cms-featured-image img,
-.cms-post-content img {
+.cms-post-content img,
+.cms-post-content video {
   display: inline-block;
   width: auto;
-  max-width: 100%;
+  max-width: min(100%, 720px);
   height: auto;
   border-radius: 4px;
 }
+.cms-post-content video { background: #101411; }
 
 .cms-post-content {
   color: #20221f;

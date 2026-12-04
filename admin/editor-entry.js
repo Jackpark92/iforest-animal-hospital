@@ -1,4 +1,4 @@
-import { Editor, Mark, mergeAttributes } from '@tiptap/core';
+import { Editor, Mark, Node, mergeAttributes } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Image from '@tiptap/extension-image';
 import Link from '@tiptap/extension-link';
@@ -35,12 +35,35 @@ const InlineStyle = Mark.create({
   }
 });
 
+const Video = Node.create({
+  name: 'video',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      src: { default: null },
+      controls: { default: true },
+      preload: { default: 'metadata' },
+      playsinline: { default: true }
+    };
+  },
+  parseHTML: () => [{ tag: 'video[src]' }],
+  renderHTML: ({ HTMLAttributes }) => ['video', mergeAttributes(HTMLAttributes, { controls: 'controls', preload: 'metadata', playsinline: 'playsinline' })],
+  addCommands() {
+    return {
+      setVideo: (attributes) => ({ commands }) => commands.insertContent({ type: this.name, attrs: attributes })
+    };
+  }
+});
+
 const createEditor = (element, onUpdate) => {
   const editor = new Editor({
     element,
     extensions: [
       StarterKit.configure({ link: false }),
       Image.configure({ allowBase64: false }),
+      Video,
       Link.configure({ autolink: true, defaultProtocol: 'https', openOnClick: false }),
       Table.configure({ resizable: true }),
       TableRow,
@@ -95,8 +118,13 @@ const createEditor = (element, onUpdate) => {
       if (!SAFE_URL.test(src || '')) return false;
       return editor.chain().focus().setImage({ src, alt, loading: 'lazy' }).run();
     },
+    addVideo: ({ src }) => {
+      if (!SAFE_URL.test(src || '')) return false;
+      return editor.chain().focus().setVideo({ src, controls: true, preload: 'metadata', playsinline: true }).run();
+    },
     setTextColor: (color) => /^#[0-9a-f]{3,8}$/i.test(color || '') && editor.chain().focus().setTextColor(color).run(),
-    setTextSize: (fontSize) => /^(1[2-9]|[2-3]\d)px$/.test(fontSize || '') && editor.chain().focus().setTextSize(fontSize).run()
+    setTextSize: (fontSize) => /^(1[2-9]|[2-3]\d)px$/.test(fontSize || '') && editor.chain().focus().setTextSize(fontSize).run(),
+    clearTextSize: () => editor.chain().focus().setMark('inlineStyle', { fontSize: null }).run()
   };
 };
 

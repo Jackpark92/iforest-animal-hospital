@@ -26239,12 +26239,34 @@ ${prefix}
       };
     }
   });
+  var Video = Node3.create({
+    name: "video",
+    group: "block",
+    atom: true,
+    draggable: true,
+    addAttributes() {
+      return {
+        src: { default: null },
+        controls: { default: true },
+        preload: { default: "metadata" },
+        playsinline: { default: true }
+      };
+    },
+    parseHTML: () => [{ tag: "video[src]" }],
+    renderHTML: ({ HTMLAttributes }) => ["video", mergeAttributes(HTMLAttributes, { controls: "controls", preload: "metadata", playsinline: "playsinline" })],
+    addCommands() {
+      return {
+        setVideo: (attributes) => ({ commands }) => commands.insertContent({ type: this.name, attrs: attributes })
+      };
+    }
+  });
   var createEditor = (element, onUpdate) => {
     const editor = new Editor({
       element,
       extensions: [
         src_default2.configure({ link: false }),
         src_default3.configure({ allowBase64: false }),
+        Video,
         src_default.configure({ autolink: true, defaultProtocol: "https", openOnClick: false }),
         Table.configure({ resizable: true }),
         TableRow,
@@ -26298,8 +26320,13 @@ ${prefix}
         if (!SAFE_URL.test(src || "")) return false;
         return editor.chain().focus().setImage({ src, alt, loading: "lazy" }).run();
       },
+      addVideo: ({ src }) => {
+        if (!SAFE_URL.test(src || "")) return false;
+        return editor.chain().focus().setVideo({ src, controls: true, preload: "metadata", playsinline: true }).run();
+      },
       setTextColor: (color) => /^#[0-9a-f]{3,8}$/i.test(color || "") && editor.chain().focus().setTextColor(color).run(),
-      setTextSize: (fontSize) => /^(1[2-9]|[2-3]\d)px$/.test(fontSize || "") && editor.chain().focus().setTextSize(fontSize).run()
+      setTextSize: (fontSize) => /^(1[2-9]|[2-3]\d)px$/.test(fontSize || "") && editor.chain().focus().setTextSize(fontSize).run(),
+      clearTextSize: () => editor.chain().focus().setMark("inlineStyle", { fontSize: null }).run()
     };
   };
   window.IFOREST_TIPTAP = { createEditor };
