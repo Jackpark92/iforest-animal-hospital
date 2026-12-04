@@ -275,10 +275,10 @@ const uploadBodyImage = async (file) => {
 
 const uploadBodyVideo = async (file) => {
   const status = $('[data-preview-body-video-status]');
-  if (!isValidVideo(file)) throw new Error('본문 동영상은 MP4 형식의 25MB 이하 파일만 가능합니다. 1분 이내 영상으로 준비해 주세요.');
+  if (!isValidVideo(file)) throw new Error('본문 동영상은 MP4 형식의 25MB 이하 파일만 가능합니다. 2분 미만 영상으로 준비해 주세요.');
   status.textContent = '동영상을 확인하고 있습니다.';
   const duration = await videoDuration(file);
-  if (!Number.isFinite(duration) || duration > 60) throw new Error('본문 동영상은 1분 이내만 업로드할 수 있습니다.');
+  if (!Number.isFinite(duration) || duration >= 120) throw new Error('본문 동영상은 2분 미만만 업로드할 수 있습니다.');
   if (isMock()) {
     const video = { id: `mock-video-${Date.now()}`, alt_text: file.name, url: `https://example.invalid/${encodeURIComponent(file.name)}` };
     previewState.bodyMedia.push(video); previewState.editor.addVideo({ src: video.url });
