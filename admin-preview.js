@@ -6,7 +6,15 @@ const previewDraftKey = 'iforest-cms-preview-draft';
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const escapeText = (value = '') => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
-const slugify = (value) => String(value || '').trim().toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 90);
+const isSafeRouteSlug = (value) => Boolean(value) && encodeURIComponent(value).length <= 96;
+const routeSlugForPost = (post) => isSafeRouteSlug(post?.slug)
+  ? post.slug
+  : `post-${String(post?.id || '').replace(/[^a-z0-9]/gi, '').slice(0, 16).toLowerCase()}`;
+const createPostSlug = (type, title) => {
+  const asciiTitle = String(title || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  const prefix = type === 'health_info' ? 'health' : 'case';
+  return `${prefix}-${asciiTitle || 'post'}-${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
+};
 const statusLabel = (status) => ({ draft: '임시저장', private: '비공개', published: '발행' }[status] || status);
 const typeLabel = (type) => type === 'health_info' ? '건강정보' : '치료사례';
 const setVisible = (selector, visible) => { const element = $(selector); if (element) element.hidden = !visible; };
@@ -166,7 +174,7 @@ const openEditor = (id = '') => {
   const publicLink = $('[data-preview-public]');
   const isPublished = post?.status === 'published';
   publicLink.hidden = !isPublished;
-  if (isPublished) publicLink.href = new URL(`/${post.content_type === 'health_info' ? 'health-info' : 'treatment-cases'}/${encodeURIComponent(post.slug)}/`, window.location.origin).href;
+  if (isPublished) publicLink.href = new URL(`/${post.content_type === 'health_info' ? 'health-info' : 'treatment-cases'}/${encodeURIComponent(routeSlugForPost(post))}/`, window.location.origin).href;
   $('[data-preview-draft-status]').textContent = draft && !post ? '복구한 임시저장본' : '';
   setView('editor');
 };
@@ -257,7 +265,7 @@ const savePost = async (event) => {
   const content = getEditorText().trim();
   const now = new Date().toISOString();
   const previous = previewState.posts.find((entry) => entry.id === previewState.editingId);
-  const payload = { content_type: value.contentType, slug: slugify(previous?.slug || title), category_id: value.categoryId || null, title, excerpt: value.excerpt.trim(), content_json: getEditorJson(), content_html: contentHtml, content_text: content, featured_media_id: previewState.featuredMedia?.id || previous?.featured_media_id || null, status: value.status, published_at: value.status === 'published' ? (previous?.published_at || now) : null, updated_by: previewState.user?.id || null, updated_at: now };
+  const payload = { content_type: value.contentType, slug: previous?.slug || createPostSlug(value.contentType, title), category_id: value.categoryId || null, title, excerpt: value.excerpt.trim(), content_json: getEditorJson(), content_html: contentHtml, content_text: content, featured_media_id: previewState.featuredMedia?.id || previous?.featured_media_id || null, status: value.status, published_at: value.status === 'published' ? (previous?.published_at || now) : null, updated_by: previewState.user?.id || null, updated_at: now };
   try {
     let saved;
     if (isMock()) {

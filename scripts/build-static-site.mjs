@@ -1,5 +1,6 @@
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import sanitizeHtml from 'sanitize-html';
 
@@ -27,9 +28,18 @@ const escapeHtml = (value = '') => String(value)
   .replaceAll('"', '&quot;')
   .replaceAll("'", '&#039;');
 
-const slugPath = (type, slug) => type === 'health_info'
-  ? `/health-info/${encodeURIComponent(slug)}/`
-  : `/treatment-cases/${encodeURIComponent(slug)}/`;
+const routeSlug = (slug, id = '') => {
+  const candidate = String(slug || '').trim();
+  // Keep all existing normal routes. Windows requires each directory segment
+  // to remain short, while Korean URL encoding expands each character.
+  if (candidate && encodeURIComponent(candidate).length <= 96) return candidate;
+  const compactId = String(id || '').replace(/[^a-z0-9]/gi, '').slice(0, 16);
+  if (compactId) return `post-${compactId.toLowerCase()}`;
+  return `post-${createHash('sha256').update(candidate).digest('hex').slice(0, 16)}`;
+};
+const slugPath = (type, slug, id = '') => type === 'health_info'
+  ? `/health-info/${encodeURIComponent(routeSlug(slug, id))}/`
+  : `/treatment-cases/${encodeURIComponent(routeSlug(slug, id))}/`;
 
 const categorySlug = (name = '') => String(name).trim().toLowerCase().normalize('NFKC')
   .replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
@@ -178,7 +188,7 @@ const siteChrome = () => `<header class="site-header cms-site-header">
 const siteFooter = () => `<footer class="site-footer cms-site-footer"><div><img src="/assets/logo-transparent.png" alt="아이숲동물병원"><p>우리 아이 평생주치의</p></div><div class="footer-info"><p>아이숲동물병원 · 광명시 철산동</p><nav class="footer-links" aria-label="푸터 메뉴"><a href="/health-info/">건강정보</a><a href="/treatment-cases/">치료사례</a><a href="/price/">진료비 안내</a></nav></div></footer>`;
 
 function postDocument(post) {
-  const pagePath = slugPath(post.content_type, post.slug);
+  const pagePath = slugPath(post.content_type, post.slug, post.id);
   const canonical = `${canonicalOrigin}${pagePath}`;
   const title = post.seo_title || `${post.title} | 아이숲동물병원`;
   const description = post.seo_description || post.excerpt || post.content_text || '';
@@ -236,7 +246,7 @@ function listingDocument(type, posts, category = null, allCategories = null) {
   const label = type === 'health_info' ? '건강정보' : '치료사례';
   const heading = category ? `${category.name} | ${label}` : label;
   const cards = posts.map((post) => {
-    const href = post.isLegacy ? post.source_url : slugPath(type, post.slug);
+    const href = post.isLegacy ? post.source_url : slugPath(type, post.slug, post.id);
     const external = post.isLegacy ? ' target="_blank" rel="noopener noreferrer"' : '';
     const image = post.isLegacy ? post.thumbnail : mediaUrl(post.featured_media);
     const imageAlt = post.isLegacy ? post.thumbnail_alt : (post.featured_media?.alt_text || `${post.title} 대표 이미지`);
@@ -259,7 +269,7 @@ async function generateCmsPages(posts) {
   const migratedSources = new Set(cmsCases.map((post) => post.source_url).filter(Boolean));
   const cases = [...cmsCases, ...legacyCases.filter((post) => !migratedSources.has(post.source_url))];
   for (const post of [...health, ...cmsCases]) {
-    const directory = join(output, slugPath(post.content_type, post.slug));
+    const directory = join(output, slugPath(post.content_type, post.slug, post.id));
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, 'index.html'), postDocument(post));
   }
@@ -283,7 +293,7 @@ async function generateSeoFiles(posts) {
     // CMS pages are rebuilt from the published database; removing their old
     // entries makes delete/unpublish take effect in the next sitemap.
     .filter((url) => !new URL(url).pathname.startsWith('/health-info/') && !new URL(url).pathname.startsWith('/treatment-cases/'));
-  const generatedUrls = posts.map((post) => `${canonicalOrigin}${slugPath(post.content_type, post.slug)}`);
+  const generatedUrls = posts.map((post) => `${canonicalOrigin}${slugPath(post.content_type, post.slug, post.id)}`);
   const urls = [...new Set([...existingUrls, ...generatedUrls])];
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((url) => `  <url><loc>${url}</loc></url>`).join('\n')}\n</urlset>\n`;
   const robots = isPreviewBuild
