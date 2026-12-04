@@ -7,7 +7,14 @@ import sanitizeHtml from 'sanitize-html';
 const root = process.cwd();
 const output = join(root, 'dist');
 const canonicalOrigin = 'https://iforestah.com';
-const previewBranchUrl = 'https://iforest-animal-hospital-git-cms-v2-foundation-jackpark92s-projects.vercel.app';
+const normalizePublicUrl = (value = '') => {
+  const url = String(value || '').trim().replace(/\/$/, '');
+  if (!url) return '';
+  return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+};
+// Vercel truncates automatic branch aliases when necessary to comply with the
+// DNS label limit. Always use its supplied value rather than constructing one.
+const previewBranchUrl = normalizePublicUrl(process.env.VERCEL_BRANCH_URL || process.env.CMS_PREVIEW_BASE_URL);
 // CMS_ADMIN_MODE is intentionally set only for the Preview branch. It prevents
 // an unset Vercel system variable from ever falling back to the live admin config.
 const isPreviewBuild = process.env.CMS_ADMIN_MODE === 'preview' || process.env.VERCEL_ENV === 'preview';
@@ -165,7 +172,7 @@ async function configurePreviewAdmin() {
   const mode = process.env.CMS_PREVIEW_MOCK === 'true' ? 'mock' : (hasPreviewSupabase ? 'supabase' : 'missing');
   const config = {
     mode,
-    previewBaseUrl: process.env.CMS_PREVIEW_BASE_URL || previewBranchUrl,
+    previewBaseUrl: previewBranchUrl,
     supabaseUrl: hasPreviewSupabase ? process.env.SUPABASE_URL : '',
     supabasePublishableKey: hasPreviewSupabase ? process.env.SUPABASE_PUBLISHABLE_KEY : '',
     tableName: 'posts',
