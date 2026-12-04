@@ -44,12 +44,12 @@ const Video = Node.create({
     return {
       src: { default: null },
       controls: { default: true },
-      preload: { default: 'metadata' },
+      preload: { default: 'none' },
       playsinline: { default: true }
     };
   },
   parseHTML: () => [{ tag: 'video[src]' }],
-  renderHTML: ({ HTMLAttributes }) => ['video', mergeAttributes(HTMLAttributes, { controls: 'controls', preload: 'metadata', playsinline: 'playsinline' })],
+  renderHTML: ({ HTMLAttributes }) => ['video', mergeAttributes(HTMLAttributes, { controls: 'controls', preload: 'none', playsinline: 'playsinline' })],
   addCommands() {
     return {
       setVideo: (attributes) => ({ commands }) => commands.insertContent({ type: this.name, attrs: attributes })
@@ -120,7 +120,7 @@ const createEditor = (element, onUpdate) => {
     },
     addVideo: ({ src }) => {
       if (!SAFE_URL.test(src || '')) return false;
-      return editor.chain().focus().setVideo({ src, controls: true, preload: 'metadata', playsinline: true }).run();
+      return editor.chain().focus().setVideo({ src, controls: true, preload: 'none', playsinline: true }).run();
     },
     setTextColor: (color) => /^#[0-9a-f]{3,8}$/i.test(color || '') && editor.chain().focus().setTextColor(color).run(),
     setTextSize: (fontSize) => /^(1[2-9]|[2-3]\d)px$/.test(fontSize || '') && editor.chain().focus().setTextSize(fontSize).run(),

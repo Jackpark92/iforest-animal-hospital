@@ -155,7 +155,7 @@ const sanitizePublicHtml = (html = '') => sanitizeHtml(html, {
       attribs: { ...attribs, target: '_blank', rel: 'noopener noreferrer' }
     }),
     img: (tagName, attribs) => ({ tagName, attribs: { ...attribs, loading: 'lazy' } }),
-    video: (tagName, attribs) => ({ tagName, attribs: { ...attribs, controls: 'controls', preload: 'metadata', playsinline: 'playsinline' } })
+    video: (tagName, attribs) => ({ tagName, attribs: { ...attribs, controls: 'controls', preload: 'none', playsinline: 'playsinline' } })
   }
 });
 

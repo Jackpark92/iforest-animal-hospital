@@ -8,6 +8,6 @@ alter table public.media_assets
   check (mime_type in ('image/jpeg', 'image/png', 'image/webp', 'image/avif', 'video/mp4'));
 
 update storage.buckets
-set file_size_limit = 26214400,
+set file_size_limit = 52428800,
     allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'video/mp4']
 where id = 'cms-media';

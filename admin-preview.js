@@ -218,7 +218,7 @@ const fileHash = async (file) => {
   return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 };
 const isValidImage = (file) => file && ['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.type) && file.size <= 10 * 1024 * 1024;
-const isValidVideo = (file) => file?.type === 'video/mp4' && file.size <= 25 * 1024 * 1024;
+const isValidVideo = (file) => file?.type === 'video/mp4' && file.size <= 50 * 1024 * 1024;
 const videoDuration = (file) => new Promise((resolve, reject) => {
   const video = document.createElement('video');
   const url = URL.createObjectURL(file);
@@ -275,7 +275,7 @@ const uploadBodyImage = async (file) => {
 
 const uploadBodyVideo = async (file) => {
   const status = $('[data-preview-body-video-status]');
-  if (!isValidVideo(file)) throw new Error('본문 동영상은 MP4 형식의 25MB 이하 파일만 가능합니다. 2분 미만 영상으로 준비해 주세요.');
+  if (!isValidVideo(file)) throw new Error('본문 동영상은 MP4 형식의 50MB 이하 파일만 가능합니다. 2분 미만 영상으로 준비해 주세요.');
   status.textContent = '동영상을 확인하고 있습니다.';
   const duration = await videoDuration(file);
   if (!Number.isFinite(duration) || duration >= 120) throw new Error('본문 동영상은 2분 미만만 업로드할 수 있습니다.');

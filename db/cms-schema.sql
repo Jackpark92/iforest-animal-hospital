@@ -284,7 +284,7 @@ values (
   'cms-media',
   'cms-media',
   true,
-  26214400,
+  52428800,
   array['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'video/mp4']
 )
 on conflict (id) do update
