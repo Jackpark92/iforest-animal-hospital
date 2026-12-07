@@ -1,5 +1,5 @@
 const previewConfig = window.IFOREST_PREVIEW_CMS_CONFIG || { mode: 'missing' };
-const previewState = { client: null, user: null, posts: [], categories: [], deployment: { state: null, job: null, status: null, configurationError: null }, deploymentTimer: null, editingId: null, featuredMedia: null, bodyMedia: [], editor: null, filters: { type: '', status: '' } };
+const previewState = { client: null, user: null, posts: [], categories: [], deployment: { state: null, job: null, status: null, configurationError: null }, deploymentTimer: null, editingId: null, editingPost: null, featuredMedia: null, bodyMedia: [], editor: null, filters: { type: '', category: '', status: '', query: '' } };
 const previewStoreKey = 'iforest-cms-preview-posts';
 const previewSessionKey = 'iforest-cms-preview-session';
 const previewDraftKey = 'iforest-cms-preview-draft';
@@ -82,12 +82,33 @@ const renderCategories = () => {
   select.value = categories.some((entry) => entry.id === current) ? current : '';
 };
 
+const renderListCategoryFilter = () => {
+  const select = $('[data-preview-list-category-filter]');
+  if (!select) return;
+  const current = previewState.filters.category;
+  const categories = previewState.categories
+    .filter((entry) => (!previewState.filters.type || entry.content_type === previewState.filters.type) && entry.is_active !== false)
+    .sort((left, right) => Number(left.sort_order || 0) - Number(right.sort_order || 0) || String(left.name).localeCompare(String(right.name), 'ko'));
+  select.innerHTML = '<option value="">전체</option>' + categories.map((entry) => `<option value="${entry.id}">${escapeText(entry.name)}</option>`).join('');
+  previewState.filters.category = categories.some((entry) => entry.id === current) ? current : '';
+  select.value = previewState.filters.category;
+};
+
 const renderList = () => {
   const container = $('[data-preview-list-items]');
   if (!container) return;
-  const posts = previewState.posts.filter((post) => (!previewState.filters.type || post.content_type === previewState.filters.type) && (!previewState.filters.status || post.status === previewState.filters.status));
-  container.innerHTML = posts.map((post) => `<article class="admin-case-item"><div><strong>${escapeText(post.title)}</strong><small>${typeLabel(post.content_type)} · ${statusLabel(post.status)}</small></div><small>${new Date(post.updated_at || post.created_at).toLocaleString('ko-KR')}</small><button type="button" data-preview-edit="${post.id}">수정</button></article>`).join('') || '<p class="admin-empty">표시할 콘텐츠가 없습니다.</p>';
-  $$('[data-preview-edit]', container).forEach((button) => button.addEventListener('click', () => openEditor(button.dataset.previewEdit)));
+  const query = previewState.filters.query.trim().toLocaleLowerCase('ko-KR');
+  const posts = previewState.posts.filter((post) => (!previewState.filters.type || post.content_type === previewState.filters.type)
+    && (!previewState.filters.category || post.category_id === previewState.filters.category)
+    && (!previewState.filters.status || post.status === previewState.filters.status)
+    && (!query || String(post.title || '').toLocaleLowerCase('ko-KR').includes(query)));
+  const count = $('[data-preview-list-count]');
+  if (count) count.textContent = `총 ${posts.length}개`;
+  container.innerHTML = posts.map((post) => `<article class="admin-case-item"><div><strong>${escapeText(post.title)}</strong><small>${escapeText(post.category?.name || typeLabel(post.content_type))} · ${statusLabel(post.status)}</small></div><small>${new Date(post.updated_at || post.created_at).toLocaleString('ko-KR')}</small><button type="button" data-preview-edit="${post.id}">수정</button></article>`).join('') || '<p class="admin-empty">표시할 콘텐츠가 없습니다.</p>';
+  $$('[data-preview-edit]', container).forEach((button) => button.addEventListener('click', async () => {
+    try { await openEditor(button.dataset.previewEdit); }
+    catch (error) { setMessage(`게시글을 불러오지 못했습니다: ${error.message}`, true); }
+  }));
 };
 
 const renderDeploymentStatus = () => {
@@ -142,21 +163,38 @@ const syncDeploymentStatus = async () => {
   return data;
 };
 
-const loadRemoteData = async () => {
-  const [{ data: posts, error: postsError }, { data: categories, error: categoriesError }, { data: state, error: stateError }, { data: jobs, error: jobsError }] = await Promise.all([
-    previewState.client.from('posts').select('*, category:categories(id,name,content_type), featured_media:media_assets!posts_featured_media_id_fkey(id,storage_bucket,storage_path,alt_text)').order('updated_at', { ascending: false }),
-    previewState.client.from('categories').select('*').order('sort_order', { ascending: true }),
+const refreshDeploymentData = async () => {
+  const [{ data: state, error: stateError }, { data: jobs, error: jobsError }] = await Promise.all([
     previewState.client.from('publication_state').select('requested_revision, deployed_revision, active_job_id').eq('singleton', true).maybeSingle(),
     previewState.client.from('deployment_jobs').select('id, requested_revision, deployed_revision, status, deployment_url, last_error, requested_at, started_at, completed_at').order('requested_at', { ascending: false }).limit(10),
   ]);
-  if (postsError || categoriesError || stateError || jobsError) throw new Error(postsError?.message || categoriesError?.message || stateError?.message || jobsError?.message || 'CMS 데이터를 불러오지 못했습니다.');
-  previewState.posts = posts || [];
-  previewState.categories = categories || [];
+  if (stateError || jobsError) throw new Error(stateError?.message || jobsError?.message || '배포 상태를 불러오지 못했습니다.');
   const activeJob = (jobs || []).find((job) => job.id === state?.active_job_id)
     || (jobs || []).find((job) => Number(job.requested_revision) === Number(state?.requested_revision))
     || jobs?.[0]
     || null;
   previewState.deployment = { state: state || null, job: activeJob, status: null, configurationError: previewState.deployment.configurationError || null };
+};
+
+const loadRemoteData = async () => {
+  const [{ data: posts, error: postsError }, { data: categories, error: categoriesError }] = await Promise.all([
+    previewState.client.from('posts').select('id,content_type,slug,category_id,title,excerpt,source_url,original_published_at,featured_media_id,status,published_at,created_at,updated_at,category:categories(id,name,content_type),featured_media:media_assets!posts_featured_media_id_fkey(id,storage_bucket,storage_path,alt_text)').order('updated_at', { ascending: false }),
+    previewState.client.from('categories').select('*').order('sort_order', { ascending: true }),
+  ]);
+  if (postsError || categoriesError) throw new Error(postsError?.message || categoriesError?.message || 'CMS 데이터를 불러오지 못했습니다.');
+  previewState.posts = posts || [];
+  previewState.categories = categories || [];
+  await refreshDeploymentData();
+};
+
+const loadPostForEditor = async (id) => {
+  const { data, error } = await previewState.client
+    .from('posts')
+    .select('*, category:categories(id,name,content_type), featured_media:media_assets!posts_featured_media_id_fkey(id,storage_bucket,storage_path,alt_text)')
+    .eq('id', id)
+    .single();
+  if (error) throw error;
+  return data;
 };
 
 const writeDraft = () => {
@@ -171,13 +209,16 @@ const writeDraft = () => {
 };
 const clearDraft = () => localStorage.removeItem(previewDraftKey);
 
-const openEditor = (id = '') => {
+const openEditor = async (id = '') => {
   previewState.editingId = id || null;
+  previewState.editingPost = null;
   previewState.featuredMedia = null;
   previewState.bodyMedia = [];
   const form = $('[data-preview-editor]');
   form.reset();
-  const post = previewState.posts.find((entry) => entry.id === id);
+  const listPost = previewState.posts.find((entry) => entry.id === id);
+  const post = id && !isMock() ? await loadPostForEditor(id) : listPost;
+  previewState.editingPost = post || null;
   const draft = !post && localStorage.getItem(previewDraftKey);
   const data = post || (draft ? JSON.parse(draft) : null);
   if (data) {
@@ -345,7 +386,7 @@ const savePost = async (event) => {
   const contentHtml = getEditorHtml();
   const content = getEditorText().trim();
   const now = new Date().toISOString();
-  const previous = previewState.posts.find((entry) => entry.id === previewState.editingId);
+  const previous = previewState.editingPost || previewState.posts.find((entry) => entry.id === previewState.editingId);
   const payload = { content_type: value.contentType, slug: previous?.slug || createPostSlug(value.contentType, title), category_id: value.categoryId || null, title, excerpt: value.excerpt.trim(), source_url: value.sourceUrl.trim() || null, original_published_at: isoDateOrNull(value.originalPublishedAt), content_json: getEditorJson(), content_html: contentHtml, content_text: content, featured_media_id: previewState.featuredMedia?.id || previous?.featured_media_id || null, status: value.status, published_at: value.status === 'published' ? (previous?.published_at || now) : null, updated_by: previewState.user?.id || null, updated_at: now };
   try {
     let saved;
@@ -374,7 +415,7 @@ const savePost = async (event) => {
       await previewState.client.from('post_revisions').insert({ post_id: saved.id, revision_number: (latestRevision?.revision_number || 0) + 1, snapshot: { ...payload, id: saved.id }, change_summary: previous ? 'Preview CMS 수정' : 'Preview CMS 작성', created_by: previewState.user.id });
       await loadRemoteData();
     }
-    clearDraft(); previewState.editingId = null; renderList(); setView('list');
+    clearDraft(); previewState.editingId = null; previewState.editingPost = null; renderList(); setView('list');
     if (value.status === 'published' && !isMock()) {
       const { data: publishData, error: publishError } = await requestPreviewDeployment(saved.id);
       await loadRemoteData(); await syncDeploymentStatus(); renderDeploymentStatus();
@@ -426,7 +467,7 @@ const deletePost = async () => {
       if (publishError) throw new Error(`삭제는 완료됐지만 Preview 배포 요청에 실패했습니다: ${await functionErrorMessage(publishError)}`);
       await loadRemoteData(); await syncDeploymentStatus();
     }
-    clearDraft(); previewState.editingId = null; renderList(); setView('list'); setMessage('삭제 후 Preview 배포를 요청했습니다.');
+    clearDraft(); previewState.editingId = null; previewState.editingPost = null; renderList(); setView('list'); setMessage('삭제 후 Preview 배포를 요청했습니다.');
   } catch (error) { setMessage(`삭제 실패: ${error.message}`, true); }
 };
 
@@ -448,11 +489,16 @@ const retryDeployment = async () => {
 const showDashboard = async () => {
   try {
     if (isMock()) { previewState.posts = readMockPosts(); previewState.categories = seedCategories(); } else { await loadRemoteData(); await syncDeploymentStatus(); }
-    setVisible('[data-preview-dashboard]', true); setView('list'); renderList(); renderDeploymentStatus();
+    setVisible('[data-preview-dashboard]', true); setView('list'); renderListCategoryFilter(); renderList(); renderDeploymentStatus();
     if (!isMock() && !previewState.deploymentTimer) {
       previewState.deploymentTimer = window.setInterval(async () => {
-        try { await loadRemoteData(); await syncDeploymentStatus(); renderDeploymentStatus(); } catch { /* Preserve the last known deployment status. */ }
-      }, 10000);
+        try {
+          await refreshDeploymentData();
+          const { state, job } = previewState.deployment;
+          if (job && Number(state?.requested_revision) > Number(state?.deployed_revision)) await syncDeploymentStatus();
+          renderDeploymentStatus();
+        } catch { /* Preserve the last known deployment status. */ }
+      }, 30000);
     }
   }
   catch (error) { setVisible('[data-preview-missing]', true); $('[data-preview-missing-text]').textContent = `Preview CMS 데이터를 불러오지 못했습니다: ${error.message}`; }
@@ -507,8 +553,10 @@ const boot = async () => {
   $('[data-preview-body-image-input]').addEventListener('change', async (event) => { try { await uploadBodyImage(event.target.files?.[0]); } catch (error) { $('[data-preview-body-image-status]').textContent = error.message; } });
   $('[data-preview-body-video-input]').addEventListener('change', async (event) => { try { await uploadBodyVideo(event.target.files?.[0]); } catch (error) { $('[data-preview-body-video-status]').textContent = error.message; } });
   $('[data-preview-delete]').addEventListener('click', deletePost);
-  $('[data-preview-type-filter]').addEventListener('change', (event) => { previewState.filters.type = event.target.value; renderList(); });
+  $('[data-preview-type-filter]').addEventListener('change', (event) => { previewState.filters.type = event.target.value; previewState.filters.category = ''; renderListCategoryFilter(); renderList(); });
+  $('[data-preview-list-category-filter]').addEventListener('change', (event) => { previewState.filters.category = event.target.value; renderList(); });
   $('[data-preview-status-filter]').addEventListener('change', (event) => { previewState.filters.status = event.target.value; renderList(); });
+  $('[data-preview-title-search]').addEventListener('input', (event) => { previewState.filters.query = event.target.value; renderList(); });
   $('[data-preview-retry-deploy]').addEventListener('click', retryDeployment);
   $('[data-preview-logout]').addEventListener('click', logout);
 };

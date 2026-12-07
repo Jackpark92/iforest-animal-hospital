@@ -3606,9 +3606,20 @@ address {
 
 .admin-list-tools {
   display: grid;
-  grid-template-columns: minmax(360px, 1.4fr) repeat(2, minmax(180px, 0.7fr));
+  grid-template-columns: repeat(3, minmax(160px, 0.7fr)) minmax(220px, 1.3fr);
   gap: 12px;
-  margin-bottom: 18px;
+  margin-bottom: 8px;
+}
+
+.admin-list-search input {
+  width: 100%;
+}
+
+.admin-list-count {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 750;
 }
 
 .admin-list-head h2,
@@ -3678,7 +3689,7 @@ address {
 .admin-case-table-head,
 .admin-case-item {
   display: grid;
-  grid-template-columns: 86px minmax(320px, 1fr) 132px 86px 86px 120px;
+  grid-template-columns: minmax(0, 1fr) 132px auto;
   gap: 12px;
   align-items: center;
 }
@@ -3711,14 +3722,13 @@ address {
 .admin-case-item span,
 .admin-case-item small {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .admin-case-item strong {
   color: #142238;
   font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .admin-case-item span,
@@ -5976,19 +5986,16 @@ address {
   }
 
   .admin-case-item {
-    grid-template-columns: 84px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .admin-case-item > span,
   .admin-case-item > small,
-  .admin-case-item > button:not(.admin-title-button),
-  .admin-case-actions {
-    grid-column: 2;
+  .admin-case-item > button:not(.admin-title-button) {
+    grid-column: 1 / -1;
   }
 
-  .admin-case-item > button:not(.admin-title-button),
-  .admin-case-actions {
-    width: 100%;
+  .admin-case-item > button:not(.admin-title-button) {
+    justify-self: end;
   }
 
   .admin-detail-meta {

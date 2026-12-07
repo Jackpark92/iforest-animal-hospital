@@ -32,7 +32,8 @@
         </section>
         <section data-preview-list>
           <div class="admin-list-head"><h2>건강정보 · 치료사례 · 병원 소식</h2><button type="button" data-preview-new>새 글 작성</button></div>
-          <div class="admin-list-tools"><label>콘텐츠 유형<select data-preview-type-filter><option value="">전체</option><option value="health_info">건강정보</option><option value="treatment_case">치료사례</option><option value="hospital_news">병원 소식</option></select></label><label>공개 상태<select data-preview-status-filter><option value="">전체</option><option value="draft">임시저장</option><option value="private">비공개</option><option value="published">발행</option></select></label></div>
+          <div class="admin-list-tools"><label>콘텐츠 유형<select data-preview-type-filter><option value="">전체</option><option value="health_info">건강정보</option><option value="treatment_case">치료사례</option><option value="hospital_news">병원 소식</option></select></label><label>카테고리<select data-preview-list-category-filter><option value="">전체</option></select></label><label>공개 상태<select data-preview-status-filter><option value="">전체</option><option value="draft">임시저장</option><option value="private">비공개</option><option value="published">발행</option></select></label><label class="admin-list-search">제목 검색<input type="search" data-preview-title-search placeholder="제목으로 검색" autocomplete="off"></label></div>
+          <p class="admin-list-count" aria-live="polite" data-preview-list-count></p>
           <div class="admin-case-list" data-preview-list-items></div>
         </section>
         <form class="admin-editor" data-preview-editor hidden>
