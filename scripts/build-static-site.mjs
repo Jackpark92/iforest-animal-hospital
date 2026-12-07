@@ -6,6 +6,9 @@ import sanitizeHtml from 'sanitize-html';
 
 const root = process.cwd();
 const output = join(root, 'dist');
+const categoryDefinitionContext = { window: {} };
+vm.runInNewContext(await readFile(join(root, 'category-definitions.js'), 'utf8'), categoryDefinitionContext);
+const sharedCategoryDefinitions = categoryDefinitionContext.window.IFOREST_CATEGORY_DEFINITIONS || {};
 const canonicalOrigin = 'https://iforestah.com';
 const normalizePublicUrl = (value = '') => {
   const url = String(value || '').trim().replace(/\/$/, '');
@@ -26,7 +29,7 @@ const ignoredDirectories = new Set([
 const rootPublicFiles = new Set([
   'index.html', 'archive.html', 'case.html', 'admin.html', 'styles.css', 'script.js',
   'case-archive.js', 'cases-data.js', 'contact-data.js', 'price-data.js', 'price-page.js',
-  'admin-cases.js', 'admin-config.js', 'admin-config.example.js', 'admin-preview.js', 'robots.txt', 'sitemap.xml'
+  'admin-cases.js', 'admin-config.js', 'admin-config.example.js', 'admin-preview.js', 'category-definitions.js', 'robots.txt', 'sitemap.xml'
 ]);
 
 const escapeHtml = (value = '') => String(value)
@@ -64,7 +67,7 @@ const treatmentCategoryNames = new Map([
   ['치과', '치과'], ['고양이특화진료', '고양이 특화진료'], ['고양이진료', '고양이 특화진료'],
   ['심장·건강검진', '심장·건강검진'], ['심장건강검진', '심장·건강검진'], ['안과', '안과']
 ].map(([key, value]) => [key.replace(/[\s·ㆍ]/g, ''), value]));
-const treatmentCategoryOrder = ['정형외과', '일반외과·종양수술', '치과', '내과·노령질환', '심장·건강검진', '안과', '고양이 특화진료'];
+const treatmentCategoryOrder = (sharedCategoryDefinitions.treatment_case || []).map((category) => category.name);
 const treatmentText = (post = {}) => [post.title, post.excerpt, post.content_text, post.content_html].filter(Boolean).join(' ').toLowerCase();
 const treatmentCategoryFromContent = (post = {}) => {
   const text = treatmentText(post);
@@ -86,10 +89,8 @@ const hospitalNewsCategoryKeys = new Set(['병원소식', '병원뉴스', '공�
 const isHospitalNewsPost = (post) => post.content_type === 'hospital_news'
   || hospitalNewsCategoryKeys.has(categoryNameKey(post.category?.name));
 const publicContentType = (post) => isHospitalNewsPost(post) ? 'hospital_news' : post.content_type;
-const categoryOrder = {
-  treatment_case: ['정형외과', '일반외과종양수술', '치과', '내과노령질환', '심장건강검진', '안과', '고양이특화진료'],
-  health_info: ['강아지건강정보', '고양이건강정보', '외과및수술칼럼', '내과및노령질환', '예방및건강검진']
-};
+const categoryOrder = Object.fromEntries(Object.entries(sharedCategoryDefinitions)
+  .map(([type, categories]) => [type, categories.map((category) => categoryNameKey(category.name))]));
 const orderedCategories = (categories, type) => {
   const order = categoryOrder[type] || [];
   return [...categories].sort((left, right) => {

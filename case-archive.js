@@ -1,12 +1,6 @@
 const CASE_CATEGORY_ORDER = [
   "전체",
-  "정형외과",
-  "일반외과·종양수술",
-  "내과·노령질환",
-  "고양이 특화진료",
-  "심장·건강검진",
-  "치과",
-  "안과"
+  ...(window.IFOREST_CATEGORY_DEFINITIONS?.treatment_case || []).map((category) => category.name)
 ];
 
 const normalizeCategory = (category = "") => String(category).replace(/\s*·\s*/g, "·").trim();

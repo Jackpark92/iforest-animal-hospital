@@ -12,22 +12,16 @@ window.IFOREST_CASE_SECTIONS = [
     description: "이물 제거, 자궁축농증, 방광결석, 비장 및 유선종양 등 다양한 일반외과와 종양수술 사례입니다."
   },
   {
-    id: "internal",
-    title: "내과·노령질환",
-    icon: "internal",
-    description: "만성외이염, 쿠싱증후군, 갑상선기능저하증, 당뇨병 등 내과 및 노령질환 진료 사례입니다."
-  },
-  {
     id: "dental",
     title: "치과",
     icon: "dental",
     description: "강아지와 고양이의 치주질환, 구내염, 치아흡수성 병변 및 발치 치료 사례입니다."
   },
   {
-    id: "cat",
-    title: "고양이 특화진료",
-    icon: "cat",
-    description: "신부전, 중독, 소화기·비뇨기·피부질환 등 고양이 특성을 고려한 실제 진료 사례입니다."
+    id: "internal",
+    title: "내과·노령질환",
+    icon: "internal",
+    description: "만성외이염, 쿠싱증후군, 갑상선기능저하증, 당뇨병 등 내과 및 노령질환 진료 사례입니다."
   },
   {
     id: "cardiology",
@@ -40,6 +34,12 @@ window.IFOREST_CASE_SECTIONS = [
     title: "안과",
     icon: "eye",
     description: "각막궤양, 녹내장, 포도막염 등 다양한 안과질환의 진단과 치료 사례입니다."
+  },
+  {
+    id: "cat",
+    title: "고양이 특화진료",
+    icon: "cat",
+    description: "신부전, 중독, 소화기·비뇨기·피부질환 등 고양이 특성을 고려한 실제 진료 사례입니다."
   }
 ];
 

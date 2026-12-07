@@ -11,7 +11,7 @@ values
   ('treatment_case', 'orthopedics', '정형외과', 10),
   ('treatment_case', 'general-surgery-oncology', '일반외과·종양수술', 20),
   ('treatment_case', 'dentistry', '치과', 30),
-  ('treatment_case', 'internal-medicine-senior', '내과 및 노령질환', 40),
+  ('treatment_case', 'internal-medicine-senior', '내과·노령질환', 40),
   ('treatment_case', 'cardiac-checkup', '심장·건강검진', 50),
   ('treatment_case', 'ophthalmology', '안과', 60),
   ('treatment_case', 'cat-care', '고양이 특화진료', 70)

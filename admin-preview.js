@@ -3,6 +3,7 @@ const previewState = { client: null, user: null, posts: [], categories: [], depl
 const previewStoreKey = 'iforest-cms-preview-posts';
 const previewSessionKey = 'iforest-cms-preview-session';
 const previewDraftKey = 'iforest-cms-preview-draft';
+const categoryDefinitions = window.IFOREST_CATEGORY_DEFINITIONS || { treatment_case: [], health_info: [], hospital_news: [] };
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const previewBaseUrl = () => String(previewConfig.previewBaseUrl || window.location.origin).replace(/\/$/, '');
@@ -45,11 +46,22 @@ const seedPosts = () => ([
   { id: 'mock-health-1', content_type: 'health_info', title: '강아지 정기 건강검진 안내', excerpt: '건강 상태에 따른 정기 검진의 중요성', content_text: '모의 건강정보 본문', status: 'draft', updated_at: new Date().toISOString() },
   { id: 'mock-case-1', content_type: 'treatment_case', title: '고양이 만성신장병 진단과 관리', excerpt: '혈액검사와 초음파를 통한 평가', content_text: '모의 치료사례 본문', status: 'private', updated_at: new Date().toISOString() }
 ]);
-const seedCategories = () => ([
-  ['health_info', '강아지 건강정보'], ['health_info', '고양이 건강정보'], ['health_info', '외과 및 수술 칼럼'], ['health_info', '내과 및 노령질환'], ['health_info', '예방 및 건강검진'],
-  ['treatment_case', '정형외과'], ['treatment_case', '일반외과·종양수술'], ['treatment_case', '치과'], ['treatment_case', '내과·노령질환'], ['treatment_case', '심장·건강검진'], ['treatment_case', '안과'], ['treatment_case', '고양이 특화진료'],
-  ['hospital_news', '병원 소식']
-].map(([content_type, name], index) => ({ id: `mock-category-${content_type}-${index}`, content_type, name, sort_order: index, is_active: true })));
+const categoryRank = (entry) => (categoryDefinitions[entry.content_type] || []).findIndex((category) => category.slug === entry.slug || category.name === entry.name);
+const sortCategories = (left, right) => {
+  const leftRank = categoryRank(left);
+  const rightRank = categoryRank(right);
+  return (leftRank === -1 ? Number.MAX_SAFE_INTEGER : leftRank) - (rightRank === -1 ? Number.MAX_SAFE_INTEGER : rightRank)
+    || Number(left.sort_order || 0) - Number(right.sort_order || 0)
+    || String(left.name).localeCompare(String(right.name), 'ko');
+};
+const seedCategories = () => Object.entries(categoryDefinitions).flatMap(([content_type, entries]) => entries.map((entry, index) => ({
+  id: `mock-category-${content_type}-${entry.slug}`,
+  content_type,
+  slug: entry.slug,
+  name: entry.name,
+  sort_order: entry.sortOrder || index + 1,
+  is_active: true
+})));
 const isMock = () => previewConfig.mode === 'mock';
 const readMockPosts = () => { try { return JSON.parse(localStorage.getItem(previewStoreKey)) || seedPosts(); } catch { return seedPosts(); } };
 const saveMockPosts = () => localStorage.setItem(previewStoreKey, JSON.stringify(previewState.posts));
@@ -77,7 +89,7 @@ const renderCategories = () => {
   const current = select.value;
   const categories = previewState.categories
     .filter((entry) => entry.content_type === type && entry.is_active !== false)
-    .sort((left, right) => Number(left.sort_order || 0) - Number(right.sort_order || 0) || String(left.name).localeCompare(String(right.name), 'ko'));
+    .sort(sortCategories);
   select.innerHTML = '<option value="" disabled>카테고리를 선택해 주세요</option>' + categories.map((entry) => `<option value="${entry.id}">${escapeText(entry.name)}</option>`).join('');
   select.value = categories.some((entry) => entry.id === current) ? current : '';
 };
@@ -88,7 +100,7 @@ const renderListCategoryFilter = () => {
   const current = previewState.filters.category;
   const categories = previewState.categories
     .filter((entry) => (!previewState.filters.type || entry.content_type === previewState.filters.type) && entry.is_active !== false)
-    .sort((left, right) => Number(left.sort_order || 0) - Number(right.sort_order || 0) || String(left.name).localeCompare(String(right.name), 'ko'));
+    .sort(sortCategories);
   select.innerHTML = '<option value="">전체</option>' + categories.map((entry) => `<option value="${entry.id}">${escapeText(entry.name)}</option>`).join('');
   previewState.filters.category = categories.some((entry) => entry.id === current) ? current : '';
   select.value = previewState.filters.category;
