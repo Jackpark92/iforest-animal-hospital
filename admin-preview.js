@@ -1,5 +1,5 @@
 const previewConfig = window.IFOREST_PREVIEW_CMS_CONFIG || { mode: 'missing' };
-const previewState = { client: null, user: null, posts: [], categories: [], deployment: { state: null, job: null, configurationError: null }, deploymentTimer: null, editingId: null, featuredMedia: null, bodyMedia: [], editor: null, filters: { type: '', status: '' } };
+const previewState = { client: null, user: null, posts: [], categories: [], deployment: { state: null, job: null, status: null, configurationError: null }, deploymentTimer: null, editingId: null, featuredMedia: null, bodyMedia: [], editor: null, filters: { type: '', status: '' } };
 const previewStoreKey = 'iforest-cms-preview-posts';
 const previewSessionKey = 'iforest-cms-preview-session';
 const previewDraftKey = 'iforest-cms-preview-draft';
@@ -95,14 +95,15 @@ const renderDeploymentStatus = () => {
   const copy = $('[data-preview-deployment-copy]');
   const link = $('[data-preview-deployment-link]');
   const retry = $('[data-preview-retry-deploy]');
-  const { state, job, configurationError } = previewState.deployment;
+  const { state, job, status, configurationError } = previewState.deployment;
   if (!section || !copy || !link || !retry) return;
   if (isMock() || (!job && (!state || state.requested_revision === state.deployed_revision))) { section.hidden = true; return; }
 
   const statusCopy = {
-    queued: '발행 내용을 정리하고 있습니다.',
-    triggered: 'Vercel Preview 배포를 요청했습니다.',
-    building: 'Vercel에서 정적 HTML을 생성하고 있습니다.',
+    queued: '배포 대기 중입니다. 발행 내용을 정리하고 있습니다.',
+    triggered: '배포 요청을 보냈습니다. Vercel 시작을 확인하고 있습니다.',
+    building: '배포 진행 중입니다. Vercel에서 정적 HTML을 생성하고 있습니다.',
+    vercel_api_error: 'Vercel 상태 확인이 일시적으로 지연되고 있습니다. 자동으로 다시 확인합니다.',
     succeeded: 'Preview 홈페이지에 최신 발행 내용이 반영되었습니다.',
     failed: 'Preview 배포에 실패했습니다. 재시도할 수 있습니다.',
     canceled: 'Preview 배포가 취소되었습니다. 재시도할 수 있습니다.',
@@ -110,7 +111,9 @@ const renderDeploymentStatus = () => {
   const revision = ['succeeded', 'failed', 'canceled'].includes(job?.status)
     ? (job?.deployed_revision || state?.deployed_revision || job?.requested_revision)
     : (job?.requested_revision || state?.requested_revision);
-  copy.textContent = `${statusCopy[job?.status] || '배포 상태를 확인하고 있습니다.'}${revision ? ` (rev. ${revision})` : ''}${configurationError ? ` ${configurationError}` : ''}`;
+  const attemptCopy = job?.attempts ? ` 시도 ${job.attempts}/3.` : '';
+  const errorCopy = job?.last_error ? ` ${job.last_error}` : '';
+  copy.textContent = `${statusCopy[status || job?.status] || statusCopy[job?.status] || '배포 상태를 확인하고 있습니다.'}${revision ? ` (rev. ${revision})` : ''}${attemptCopy}${configurationError ? ` ${configurationError}` : ''}${errorCopy}`;
   section.hidden = false;
   link.hidden = !job;
   if (job) link.href = previewUrl('/');
@@ -134,7 +137,7 @@ const syncDeploymentStatus = async () => {
   const { data, error } = await previewState.client.functions.invoke('sync-preview-deployment', { body: {}, headers: { Authorization: `Bearer ${session.access_token}` } });
   if (error) return null;
   if (data?.state || data?.job || data?.configurationError) {
-    previewState.deployment = { state: data.state || previewState.deployment.state, job: data.job || previewState.deployment.job, configurationError: data.configurationError || null };
+    previewState.deployment = { state: data.state || previewState.deployment.state, job: data.job || previewState.deployment.job, status: data.status || null, configurationError: data.configurationError || null };
   }
   return data;
 };
@@ -153,7 +156,7 @@ const loadRemoteData = async () => {
     || (jobs || []).find((job) => Number(job.requested_revision) === Number(state?.requested_revision))
     || jobs?.[0]
     || null;
-  previewState.deployment = { state: state || null, job: activeJob, configurationError: previewState.deployment.configurationError || null };
+  previewState.deployment = { state: state || null, job: activeJob, status: null, configurationError: previewState.deployment.configurationError || null };
 };
 
 const writeDraft = () => {

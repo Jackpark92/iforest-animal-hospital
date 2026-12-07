@@ -7,9 +7,33 @@ const corsHeaders = {
 };
 
 const activeStatuses = ['queued', 'triggered', 'building'];
+const staleAfterMs = 15 * 60 * 1000;
 const finishedStates = new Map([
   ['READY', 'succeeded'], ['ERROR', 'failed'], ['CANCELED', 'canceled'],
 ]);
+
+const isStale = (job: Record<string, unknown>) => {
+  const startedAt = Date.parse(String(job.started_at || job.requested_at || ''));
+  return Number.isFinite(startedAt) && Date.now() - startedAt >= staleAfterMs;
+};
+
+const failStaleJob = async (serviceClient: any, job: Record<string, unknown>, reason: string) => {
+  const now = new Date().toISOString();
+  const { data, error } = await serviceClient.from('deployment_jobs').update({
+    status: 'failed',
+    completed_at: now,
+    last_error: reason,
+  }).eq('id', job.id).in('status', activeStatuses).select().maybeSingle();
+  if (error) throw error;
+  if (data) {
+    const { error: stateError } = await serviceClient.from('publication_state')
+      .update({ active_job_id: null, updated_at: now })
+      .eq('singleton', true)
+      .eq('active_job_id', job.id);
+    if (stateError) throw stateError;
+  }
+  return data || job;
+};
 
 const triggerDeployHook = async (serviceClient: any, job: Record<string, unknown>) => {
   const hookUrl = Deno.env.get('VERCEL_PREVIEW_DEPLOY_HOOK_URL');
@@ -56,6 +80,16 @@ Deno.serve(async (request) => {
     if (jobError) throw jobError;
 
     if (!job && Number(state.requested_revision) > Number(state.deployed_revision)) {
+      const { data: mostRecent } = await serviceClient.from('deployment_jobs')
+        .select('*')
+        .eq('requested_revision', state.requested_revision)
+        .in('status', ['failed', 'canceled'])
+        .order('requested_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      // Failed work waits for an explicit administrator retry. This prevents a
+      // broken Vercel credential or hook from spinning an endless deploy loop.
+      if (mostRecent) return Response.json({ state, job: mostRecent }, { headers: corsHeaders });
       const { data: pending, error: pendingError } = await serviceClient.rpc('start_pending_preview_deployment').maybeSingle();
       if (pendingError) throw pendingError;
       if (pending?.job_id) {
@@ -76,11 +110,36 @@ Deno.serve(async (request) => {
     const teamId = Deno.env.get('VERCEL_TEAM_ID');
     if (teamId) query.set('teamId', teamId);
     const response = await fetch(`https://api.vercel.com/v6/deployments?${query}`, { headers: { Authorization: `Bearer ${token}` } });
-    if (!response.ok) throw new Error(`Vercel API returned ${response.status}.`);
+    if (!response.ok) {
+      const credentialError = response.status === 401 || response.status === 403;
+      if (credentialError || isStale(job)) {
+        const reason = credentialError
+          ? `Vercel API authentication failed (${response.status}). Check the Preview API token and project ID.`
+          : `Vercel API returned ${response.status} while confirming a deployment for over 15 minutes.`;
+        const staleJob = await failStaleJob(serviceClient, job, reason);
+        const { data: latestState } = await serviceClient.from('publication_state').select('*').eq('singleton', true).single();
+        return Response.json({ state: latestState, job: staleJob }, { headers: corsHeaders });
+      }
+      // Temporary Vercel API outages must not turn the CMS polling loop into a
+      // stream of 500s. Keep the job active for the bounded stale timeout.
+      return Response.json({
+        state,
+        job,
+        status: 'vercel_api_error',
+        configurationError: `Vercel API returned ${response.status}; the deployment will be checked again automatically.`,
+      }, { headers: corsHeaders });
+    }
     const payload = await response.json();
     const startedAt = Date.parse(job.started_at || job.requested_at || new Date().toISOString()) - 180000;
     const deployment = (payload.deployments || []).find((entry: Record<string, unknown>) => Number(entry.createdAt || 0) >= startedAt);
-    if (!deployment) return Response.json({ state, job, status: 'waiting_for_vercel' }, { headers: corsHeaders });
+    if (!deployment) {
+      if (isStale(job)) {
+        const staleJob = await failStaleJob(serviceClient, job, 'Vercel did not report a deployment within 15 minutes. Use the retry button after checking Vercel.');
+        const { data: latestState } = await serviceClient.from('publication_state').select('*').eq('singleton', true).single();
+        return Response.json({ state: latestState, job: staleJob }, { headers: corsHeaders });
+      }
+      return Response.json({ state, job, status: 'waiting_for_vercel' }, { headers: corsHeaders });
+    }
 
     const vercelState = String(deployment.readyState || deployment.state || '').toUpperCase();
     const status = finishedStates.get(vercelState) || 'building';
