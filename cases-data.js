@@ -76,21 +76,6 @@ window.IFOREST_CASES = [
     publishedAt: ""
   },
   {
-    id: "orthopedic-cruciate-ligament-pending",
-    thumbnail: "assets/cases/tplo.jpg",
-    thumbnailFit: "contain",
-    cardVariant: "premium-medical",
-    thumbnailLogo: "assets/cases/iforest-green-cross.png",
-    title: "십자인대 단열",
-    thumbnailLines: ["십자인대", "단열"],
-    subtitle: "TPLO",
-    description: "TPLO",
-    categories: ["정형외과"],
-    icon: "bone",
-    blogUrl: "",
-    publishedAt: ""
-  },
-  {
     id: "orthopedic-hip-luxation",
     thumbnail: "assets/cases/hip-luxation.jpg",
     thumbnailFit: "contain",
