@@ -46,7 +46,8 @@ Deno.serve(async (request) => {
     const jobId = currentJob.id;
     if (currentJobError) throw currentJobError;
     const { data: claimedJob, error: claimError } = await serviceClient.from('deployment_jobs')
-      .update({ status: 'building', attempts: Number(currentJob.attempts || 0) + 1, started_at: new Date().toISOString(), completed_at: null, last_error: null })
+      // A retry must bind to the new Vercel deployment, never the failed one.
+      .update({ status: 'building', attempts: Number(currentJob.attempts || 0) + 1, started_at: new Date().toISOString(), completed_at: null, last_error: null, deployment_id: null, deployment_url: null })
       .eq('id', jobId).in('status', ['queued', 'failed', 'canceled']).select().maybeSingle();
     if (claimError) throw claimError;
     if (!claimedJob) return Response.json({ status: 'queued', jobId, revision: currentJob.requested_revision }, { headers: corsHeaders });

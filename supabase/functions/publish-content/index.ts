@@ -43,7 +43,8 @@ Deno.serve(async (request) => {
     const { data: currentJob, error: currentJobError } = await serviceClient.from('deployment_jobs').select('id,status,attempts').eq('id', jobId).single();
     if (currentJobError) throw currentJobError;
     const { data: claimedJob, error: claimError } = await serviceClient.from('deployment_jobs')
-      .update({ status: 'building', attempts: Number(currentJob.attempts || 0) + 1, started_at: new Date().toISOString(), completed_at: null, last_error: null })
+      // Recovering a failed job also requires a fresh Vercel deployment match.
+      .update({ status: 'building', attempts: Number(currentJob.attempts || 0) + 1, started_at: new Date().toISOString(), completed_at: null, last_error: null, deployment_id: null, deployment_url: null })
       .eq('id', jobId).in('status', ['queued', 'failed']).select().maybeSingle();
     if (claimError) throw claimError;
     if (!claimedJob) return Response.json({ status: 'queued', jobId, revision: queued.requested_revision }, { headers: corsHeaders });
