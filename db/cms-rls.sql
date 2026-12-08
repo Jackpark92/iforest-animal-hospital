@@ -89,6 +89,54 @@ create policy "Content admins manage media metadata" on public.media_assets for 
 
 create policy "Content admins manage revisions" on public.post_revisions for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
 create policy "Content admins manage legacy maps" on public.legacy_case_mappings for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
+
+-- Static Preview builds read this narrowly-scoped published-content snapshot.
+-- It avoids direct embedded-relation queries while exposing no drafts/private data.
+create or replace function public.cms_public_posts()
+returns table (
+  id uuid,
+  content_type text,
+  slug text,
+  category_id uuid,
+  title text,
+  excerpt text,
+  content_html text,
+  content_text text,
+  seo_title text,
+  seo_description text,
+  original_published_at timestamptz,
+  published_at timestamptz,
+  updated_at timestamptz,
+  source_url text,
+  featured_media jsonb,
+  category jsonb
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    p.id, p.content_type, p.slug, p.category_id, p.title, p.excerpt,
+    p.content_html, p.content_text, p.seo_title, p.seo_description,
+    p.original_published_at, p.published_at, p.updated_at, p.source_url,
+    case when media.id is null then null else jsonb_build_object(
+      'storage_bucket', media.storage_bucket,
+      'storage_path', media.storage_path,
+      'alt_text', media.alt_text
+    ) end,
+    case when category.id is null then null else jsonb_build_object(
+      'name', category.name,
+      'slug', category.slug
+    ) end
+  from public.posts p
+  left join public.media_assets media on media.id = p.featured_media_id
+  left join public.categories category on category.id = p.category_id
+  where p.status = 'published' and p.published_at is not null;
+$$;
+
+revoke all on function public.cms_public_posts() from public;
+grant execute on function public.cms_public_posts() to anon, authenticated;
 create policy "Content admins manage migration batches" on public.migration_batches for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
 create policy "Content admins manage migration items" on public.migration_items for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());
 create policy "Content admins manage deployment jobs" on public.deployment_jobs for all to authenticated using (public.is_content_admin()) with check (public.is_content_admin());

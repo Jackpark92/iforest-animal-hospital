@@ -211,13 +211,14 @@ async function fetchPublishedPosts() {
     return [];
   }
 
-  const endpoint = new URL('/rest/v1/posts', url);
-  endpoint.searchParams.set('select', 'id,content_type,slug,category_id,title,excerpt,content_html,content_text,seo_title,seo_description,original_published_at,published_at,updated_at,source_url,featured_media:media_assets!posts_featured_media_id_fkey(storage_bucket,storage_path,alt_text),category:categories(name,slug)');
-  endpoint.searchParams.set('status', 'eq.published');
-  endpoint.searchParams.set('published_at', 'not.is.null');
-
+  // Keep the build query independent from PostgREST embedded-relation behavior.
+  // The RPC exposes only fields safe for a public page and returns every
+  // published record as one consistent snapshot.
+  const endpoint = new URL('/rest/v1/rpc/cms_public_posts', url);
   const response = await fetch(endpoint, {
-    headers: { apikey: key, Authorization: `Bearer ${key}` }
+    method: 'POST',
+    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: '{}'
   });
   if (!response.ok) throw new Error(`Published CMS posts could not be read (${response.status}).`);
   const posts = await response.json();
