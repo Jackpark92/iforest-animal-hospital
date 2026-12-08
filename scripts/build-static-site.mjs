@@ -22,6 +22,9 @@ const previewBranchUrl = normalizePublicUrl(process.env.VERCEL_BRANCH_URL || pro
 // an unset Vercel system variable from ever falling back to the live admin config.
 const isPreviewBranch = process.env.VERCEL_GIT_COMMIT_REF === 'cms-v2-foundation';
 const isPreviewBuild = isPreviewBranch || process.env.CMS_ADMIN_MODE === 'preview' || process.env.VERCEL_ENV === 'preview';
+// Mock data is useful for local checks only. A Vercel build must never use it:
+// otherwise an accidental CMS_PREVIEW_MOCK value can publish an empty snapshot.
+const isLocalPreviewMock = process.env.CMS_PREVIEW_MOCK === 'true' && !process.env.VERCEL;
 // The CMS Preview branch must never inherit a broadly-scoped or production
 // Supabase connection. Its credentials are deliberately distinct in Vercel.
 const configuredSupabaseUrl = isPreviewBuild ? process.env.CMS_PREVIEW_SUPABASE_URL : process.env.SUPABASE_URL;
@@ -192,7 +195,7 @@ async function configurePreviewAdmin() {
       throw new Error('Preview build refused: CMS_PREVIEW_SUPABASE_URL must not point to the production administrator project.');
     }
   }
-  const mode = process.env.CMS_PREVIEW_MOCK === 'true' ? 'mock' : (hasPreviewSupabase ? 'supabase' : 'missing');
+  const mode = isLocalPreviewMock ? 'mock' : (hasPreviewSupabase ? 'supabase' : 'missing');
   const config = {
     mode,
     previewBaseUrl: previewBranchUrl,
@@ -212,7 +215,7 @@ async function fetchPublishedPosts() {
   const url = configuredSupabaseUrl;
   const key = configuredSupabasePublishableKey;
   if (!url || !key) {
-    if (isPreviewBuild && process.env.CMS_PREVIEW_MOCK !== 'true') {
+    if (isPreviewBuild && !isLocalPreviewMock) {
       throw new Error('Preview build requires CMS_PREVIEW_SUPABASE_URL and CMS_PREVIEW_SUPABASE_PUBLISHABLE_KEY. Refusing to publish an empty CMS snapshot.');
     }
     return [];
@@ -232,7 +235,7 @@ async function fetchPublishedPosts() {
   // Preview has an established CMS dataset. An empty response means its
   // environment variables or public access policy are wrong, not that all
   // published pages should be removed from the generated site.
-  if (isPreviewBuild && process.env.CMS_PREVIEW_MOCK !== 'true' && posts.length === 0) {
+  if (isPreviewBuild && !isLocalPreviewMock && posts.length === 0) {
     throw new Error('Preview build received an empty CMS snapshot. Refusing to publish missing CMS pages.');
   }
   return sortByPublicationDate(posts);
