@@ -207,7 +207,7 @@ async function fetchPublishedPosts() {
   if (!url || !key) return [];
 
   const endpoint = new URL('/rest/v1/posts', url);
-  endpoint.searchParams.set('select', 'id,content_type,slug,title,excerpt,content_html,content_text,seo_title,seo_description,original_published_at,published_at,updated_at,source_url,featured_media:media_assets!posts_featured_media_id_fkey(storage_bucket,storage_path,alt_text),category:categories(name,slug)');
+  endpoint.searchParams.set('select', 'id,content_type,slug,category_id,title,excerpt,content_html,content_text,seo_title,seo_description,original_published_at,published_at,updated_at,source_url,featured_media:media_assets!posts_featured_media_id_fkey(storage_bucket,storage_path,alt_text),category:categories(name,slug)');
   endpoint.searchParams.set('status', 'eq.published');
   endpoint.searchParams.set('published_at', 'not.is.null');
 
@@ -268,6 +268,37 @@ const mediaUrl = (media) => {
   if (!media?.storage_bucket || !media?.storage_path) return '';
   return `${process.env.SUPABASE_URL}/storage/v1/object/public/${encodeURIComponent(media.storage_bucket)}/${media.storage_path.split('/').map(encodeURIComponent).join('/')}`;
 };
+
+// Deployment completion is verified against this small, public build marker.
+// It contains no body/media data: only the fields that decide whether a post
+// is present, routed, or placed in a category listing.
+const publicContentSnapshot = (posts) => posts
+  .filter((post) => post.status === 'published' && post.published_at)
+  .map((post) => ({
+    id: String(post.id),
+    contentType: publicContentType(post),
+    slug: routeSlug(post.slug, post.id),
+    categoryId: post.category_id || '',
+    publishedAt: post.published_at || '',
+    updatedAt: post.updated_at || '',
+  }))
+  .sort((left, right) => left.id.localeCompare(right.id));
+
+async function writeBuildManifest(posts) {
+  const snapshot = publicContentSnapshot(posts);
+  const fingerprint = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+  const categoryCounts = snapshot.reduce((counts, post) => {
+    counts[post.contentType] = (counts[post.contentType] || 0) + 1;
+    return counts;
+  }, {});
+  await writeFile(join(output, 'cms-build-manifest.json'), `${JSON.stringify({
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    contentCount: snapshot.length,
+    categoryCounts,
+    fingerprint,
+  }, null, 2)}\n`);
+}
 
 const siteChrome = () => `<header class="site-header cms-site-header">
   <a class="brand" href="/" aria-label="아이숲동물병원 홈"><img src="/assets/logo-transparent.png" alt="아이숲동물병원 로고"></a>
@@ -431,5 +462,6 @@ await configurePreviewAdmin();
 const posts = await fetchPublishedPosts();
 await generateCmsPages(posts);
 await generateSeoFiles(posts);
+await writeBuildManifest(posts);
 await verifyOutput();
 console.log(`Static build complete: copied existing public site and generated ${posts.length} CMS posts.`);
