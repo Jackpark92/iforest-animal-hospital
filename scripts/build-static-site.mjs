@@ -223,6 +223,12 @@ async function fetchPublishedPosts() {
   });
   if (!response.ok) throw new Error(`Published CMS posts could not be read (${response.status}).`);
   const posts = await response.json();
+  // Preview has an established CMS dataset. An empty response means its
+  // environment variables or public access policy are wrong, not that all
+  // published pages should be removed from the generated site.
+  if (isPreviewBuild && process.env.CMS_PREVIEW_MOCK !== 'true' && posts.length === 0) {
+    throw new Error('Preview build received an empty CMS snapshot. Refusing to publish missing CMS pages.');
+  }
   return sortByPublicationDate(posts);
 }
 
