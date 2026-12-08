@@ -20,7 +20,8 @@ const normalizePublicUrl = (value = '') => {
 const previewBranchUrl = normalizePublicUrl(process.env.VERCEL_BRANCH_URL || process.env.CMS_PREVIEW_BASE_URL);
 // CMS_ADMIN_MODE is intentionally set only for the Preview branch. It prevents
 // an unset Vercel system variable from ever falling back to the live admin config.
-const isPreviewBuild = process.env.CMS_ADMIN_MODE === 'preview' || process.env.VERCEL_ENV === 'preview';
+const isPreviewBranch = process.env.VERCEL_GIT_COMMIT_REF === 'cms-v2-foundation';
+const isPreviewBuild = isPreviewBranch || process.env.CMS_ADMIN_MODE === 'preview' || process.env.VERCEL_ENV === 'preview';
 const previewRobotsMeta = isPreviewBuild ? '<meta name="robots" content="noindex, nofollow">' : '';
 const ignoredDirectories = new Set([
   '.git', '.vercel', 'admin', 'db', 'dist', 'docs', 'mockups', 'node_modules',
