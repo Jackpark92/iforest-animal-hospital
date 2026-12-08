@@ -241,10 +241,10 @@ declare
   active_job uuid;
 begin
   perform pg_advisory_xact_lock(hashtext('iforest-preview-deployment'));
-  select requested_revision, active_job_id
+  select state.requested_revision, state.active_job_id
   into next_revision, active_job
-  from public.publication_state
-  where singleton = true;
+  from public.publication_state as state
+  where state.singleton = true;
 
   if active_job is not null and exists (
     select 1 from public.deployment_jobs
@@ -254,7 +254,11 @@ begin
     return;
   end if;
 
-  if next_revision <= (select deployed_revision from public.publication_state where singleton = true) then
+  if next_revision <= (
+    select state.deployed_revision
+    from public.publication_state as state
+    where state.singleton = true
+  ) then
     return;
   end if;
 

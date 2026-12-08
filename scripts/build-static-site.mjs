@@ -204,7 +204,12 @@ async function configurePreviewAdmin() {
 async function fetchPublishedPosts() {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) return [];
+  if (!url || !key) {
+    if (isPreviewBuild && process.env.CMS_PREVIEW_MOCK !== 'true') {
+      throw new Error('Preview build requires SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY. Refusing to publish an empty CMS snapshot.');
+    }
+    return [];
+  }
 
   const endpoint = new URL('/rest/v1/posts', url);
   endpoint.searchParams.set('select', 'id,content_type,slug,category_id,title,excerpt,content_html,content_text,seo_title,seo_description,original_published_at,published_at,updated_at,source_url,featured_media:media_assets!posts_featured_media_id_fkey(storage_bucket,storage_path,alt_text),category:categories(name,slug)');
