@@ -415,20 +415,6 @@ window.IFOREST_CASES = [
     publishedAt: ""
   },
   {
-    id: "eye-corneal-ulcer",
-    thumbnail: "assets/cases/canine-corneal-ulcer.jpg",
-    thumbnailFit: "contain",
-    cardVariant: "premium-medical",
-    thumbnailLogo: "assets/cases/iforest-green-cross.png",
-    title: "강아지 각막궤양",
-    thumbnailLines: ["강아지", "각막궤양"],
-    subtitle: "각막 손상 치료",
-    categories: ["안과"],
-    icon: "eye",
-    blogUrl: "https://blog.naver.com/vet_jackpark/223736831906",
-    publishedAt: ""
-  },
-  {
     id: "eye-cat-uveitis",
     thumbnail: "assets/cases/feline-uveitis.jpg",
     thumbnailFit: "contain",
