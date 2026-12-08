@@ -22,6 +22,12 @@ const previewBranchUrl = normalizePublicUrl(process.env.VERCEL_BRANCH_URL || pro
 // an unset Vercel system variable from ever falling back to the live admin config.
 const isPreviewBranch = process.env.VERCEL_GIT_COMMIT_REF === 'cms-v2-foundation';
 const isPreviewBuild = isPreviewBranch || process.env.CMS_ADMIN_MODE === 'preview' || process.env.VERCEL_ENV === 'preview';
+// The CMS Preview branch must never inherit a broadly-scoped or production
+// Supabase connection. Its credentials are deliberately distinct in Vercel.
+const configuredSupabaseUrl = isPreviewBuild ? process.env.CMS_PREVIEW_SUPABASE_URL : process.env.SUPABASE_URL;
+const configuredSupabasePublishableKey = isPreviewBuild
+  ? process.env.CMS_PREVIEW_SUPABASE_PUBLISHABLE_KEY
+  : process.env.SUPABASE_PUBLISHABLE_KEY;
 const previewRobotsMeta = isPreviewBuild ? '<meta name="robots" content="noindex, nofollow">' : '';
 const ignoredDirectories = new Set([
   '.git', '.vercel', 'admin', 'db', 'dist', 'docs', 'mockups', 'node_modules',
@@ -178,20 +184,20 @@ async function copyExistingPublicFiles() {
 
 async function configurePreviewAdmin() {
   if (!isPreviewBuild) return;
-  const hasPreviewSupabase = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_PUBLISHABLE_KEY);
+  const hasPreviewSupabase = Boolean(configuredSupabaseUrl && configuredSupabasePublishableKey);
   if (hasPreviewSupabase) {
     const sourceConfig = await readFile(join(root, 'admin-config.js'), 'utf8');
     const productionUrl = sourceConfig.match(/supabaseUrl:\s*["']([^"']+)["']/)?.[1];
-    if (productionUrl && process.env.SUPABASE_URL.replace(/\/$/, '') === productionUrl.replace(/\/$/, '')) {
-      throw new Error('Preview build refused: SUPABASE_URL must not point to the production administrator project.');
+    if (productionUrl && configuredSupabaseUrl.replace(/\/$/, '') === productionUrl.replace(/\/$/, '')) {
+      throw new Error('Preview build refused: CMS_PREVIEW_SUPABASE_URL must not point to the production administrator project.');
     }
   }
   const mode = process.env.CMS_PREVIEW_MOCK === 'true' ? 'mock' : (hasPreviewSupabase ? 'supabase' : 'missing');
   const config = {
     mode,
     previewBaseUrl: previewBranchUrl,
-    supabaseUrl: hasPreviewSupabase ? process.env.SUPABASE_URL : '',
-    supabasePublishableKey: hasPreviewSupabase ? process.env.SUPABASE_PUBLISHABLE_KEY : '',
+    supabaseUrl: hasPreviewSupabase ? configuredSupabaseUrl : '',
+    supabasePublishableKey: hasPreviewSupabase ? configuredSupabasePublishableKey : '',
     tableName: 'posts',
     storageBucket: 'cms-media'
   };
@@ -203,11 +209,11 @@ async function configurePreviewAdmin() {
 }
 
 async function fetchPublishedPosts() {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY;
+  const url = configuredSupabaseUrl;
+  const key = configuredSupabasePublishableKey;
   if (!url || !key) {
     if (isPreviewBuild && process.env.CMS_PREVIEW_MOCK !== 'true') {
-      throw new Error('Preview build requires SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY. Refusing to publish an empty CMS snapshot.');
+      throw new Error('Preview build requires CMS_PREVIEW_SUPABASE_URL and CMS_PREVIEW_SUPABASE_PUBLISHABLE_KEY. Refusing to publish an empty CMS snapshot.');
     }
     return [];
   }
@@ -279,7 +285,7 @@ async function fetchLegacyTreatmentCases() {
 
 const mediaUrl = (media) => {
   if (!media?.storage_bucket || !media?.storage_path) return '';
-  return `${process.env.SUPABASE_URL}/storage/v1/object/public/${encodeURIComponent(media.storage_bucket)}/${media.storage_path.split('/').map(encodeURIComponent).join('/')}`;
+  return `${configuredSupabaseUrl}/storage/v1/object/public/${encodeURIComponent(media.storage_bucket)}/${media.storage_path.split('/').map(encodeURIComponent).join('/')}`;
 };
 
 // Deployment completion is verified against this small, public build marker.
