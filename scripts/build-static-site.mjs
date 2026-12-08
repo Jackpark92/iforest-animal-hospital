@@ -306,17 +306,29 @@ const publicContentSnapshot = (posts) => posts
 async function writeBuildManifest(posts) {
   const snapshot = publicContentSnapshot(posts);
   const fingerprint = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
-  const categoryCounts = snapshot.reduce((counts, post) => {
+  const contentTypeCounts = snapshot.reduce((counts, post) => {
     counts[post.contentType] = (counts[post.contentType] || 0) + 1;
     return counts;
   }, {});
-  await writeFile(join(output, 'cms-build-manifest.json'), `${JSON.stringify({
+  const categoryCounts = posts
+    .filter((post) => post.status === 'published' && post.published_at)
+    .reduce((counts, post) => {
+      const type = publicContentType(post);
+      const category = post.category?.name || '미분류';
+      counts[type] ??= {};
+      counts[type][category] = (counts[type][category] || 0) + 1;
+      return counts;
+    }, {});
+  const manifest = {
     version: 1,
     generatedAt: new Date().toISOString(),
     contentCount: snapshot.length,
+    contentTypeCounts,
     categoryCounts,
     fingerprint,
-  }, null, 2)}\n`);
+  };
+  await writeFile(join(output, 'cms-build-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  return manifest;
 }
 
 const siteChrome = () => `<header class="site-header cms-site-header">
@@ -448,7 +460,7 @@ async function generateSeoFiles(posts) {
   await writeFile(join(output, 'robots.txt'), robots);
 }
 
-async function verifyOutput() {
+async function verifyOutput(expectedManifest) {
   const required = ['index.html', 'styles.css', 'script.js', 'assets', 'price', 'archive.html', 'case.html'];
   const missing = [];
   for (const item of required) {
@@ -469,8 +481,14 @@ async function verifyOutput() {
     for (const file of ['admin.html', 'admin-preview.js', 'admin-preview-config.js']) {
       try { await stat(join(output, file)); } catch { throw new Error(`Preview administrator output is missing ${file}.`); }
     }
-    try { await stat(join(output, 'admin-config.js')); } catch { return; }
-    throw new Error('Preview output must not contain the source admin-config.js.');
+    let sourceAdminConfigExists = true;
+    try { await stat(join(output, 'admin-config.js')); } catch { sourceAdminConfigExists = false; }
+    if (sourceAdminConfigExists) throw new Error('Preview output must not contain the source admin-config.js.');
+  }
+
+  const builtManifest = JSON.parse(await readFile(join(output, 'cms-build-manifest.json'), 'utf8'));
+  if (builtManifest.contentCount !== expectedManifest.contentCount || builtManifest.fingerprint !== expectedManifest.fingerprint) {
+    throw new Error('Build output CMS manifest does not match the generated CMS snapshot.');
   }
 }
 
@@ -481,6 +499,6 @@ await configurePreviewAdmin();
 const posts = await fetchPublishedPosts();
 await generateCmsPages(posts);
 await generateSeoFiles(posts);
-await writeBuildManifest(posts);
-await verifyOutput();
+const buildManifest = await writeBuildManifest(posts);
+await verifyOutput(buildManifest);
 console.log(`Static build complete: copied existing public site and generated ${posts.length} CMS posts.`);

@@ -1,5 +1,13 @@
 {
   "buildCommand": "node scripts/build-static-site.mjs",
   "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/cms-build-manifest.json",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, max-age=0" }
+      ]
+    }
+  ],
   "cleanUrls": false
 }
