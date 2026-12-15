@@ -388,7 +388,6 @@ function postDocument(post) {
       <h1>${escapeHtml(post.title)}</h1>
       ${post.excerpt ? `<p class="cms-post-excerpt">${escapeHtml(post.excerpt)}</p>` : ''}
       <p class="cms-post-author">박종민 원장 DVM, M.S.</p>
-      ${image ? `<figure class="cms-featured-image"><img src="${escapeHtml(image)}" alt="${escapeHtml(post.featured_media.alt_text || post.title)}" loading="eager"></figure>` : ''}
       <div class="cms-post-content">${contentHtml}</div>
       <p class="cms-post-return"><a href="${contentRootPath(type)}">${typeLabel} 목록으로 돌아가기</a></p>
     </article>
