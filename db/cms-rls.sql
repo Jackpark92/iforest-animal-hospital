@@ -98,6 +98,7 @@ returns table (
   content_type text,
   slug text,
   category_id uuid,
+  animal_species text,
   title text,
   excerpt text,
   content_html text,
@@ -117,7 +118,7 @@ security definer
 set search_path = public
 as $$
   select
-    p.id, p.content_type, p.slug, p.category_id, p.title, p.excerpt,
+    p.id, p.content_type, p.slug, p.category_id, p.animal_species, p.title, p.excerpt,
     p.content_html, p.content_text, p.seo_title, p.seo_description,
     p.original_published_at, p.published_at, p.updated_at, p.source_url,
     case when media.id is null then null else jsonb_build_object(

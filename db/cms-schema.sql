@@ -54,6 +54,7 @@ create table if not exists public.posts (
   slug text not null,
   status text not null default 'draft' check (status in ('draft', 'private', 'published', 'archived')),
   category_id uuid references public.categories(id) on delete set null,
+  animal_species text check (animal_species in ('dog', 'cat')),
   title text not null,
   excerpt text not null default '',
   content_json jsonb not null default '{}'::jsonb,

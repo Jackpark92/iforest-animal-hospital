@@ -94,6 +94,16 @@ const renderCategories = () => {
   select.value = categories.some((entry) => entry.id === current) ? current : '';
 };
 
+const renderAnimalSpeciesField = () => {
+  const form = $('[data-preview-editor]');
+  const field = $('[data-preview-animal-species-field]');
+  if (!form || !field) return;
+  const category = previewState.categories.find((entry) => entry.id === form.elements.categoryId.value);
+  const isDentistry = form.elements.contentType.value === 'treatment_case' && category?.slug === 'dentistry';
+  field.hidden = !isDentistry;
+  if (!isDentistry) form.elements.animalSpecies.value = '';
+};
+
 const renderListCategoryFilter = () => {
   const select = $('[data-preview-list-category-filter]');
   if (!select) return;
@@ -237,6 +247,8 @@ const openEditor = async (id = '') => {
     form.elements.contentType.value = data.content_type || data.contentType || 'health_info';
     renderCategories();
     form.elements.categoryId.value = data.category_id || data.categoryId || '';
+    form.elements.animalSpecies.value = data.animal_species || data.animalSpecies || '';
+    renderAnimalSpeciesField();
     form.elements.title.value = data.title || '';
     form.elements.excerpt.value = data.excerpt || '';
     form.elements.sourceUrl.value = data.source_url || data.sourceUrl || '';
@@ -247,7 +259,7 @@ const openEditor = async (id = '') => {
     const featured = data.featuredMedia || data.featured_media || null;
     previewState.featuredMedia = featured ? { ...featured, url: mediaPublicUrl(featured) } : null;
     previewState.bodyMedia = data.bodyMedia || [];
-  } else { renderCategories(); setEditorHtml('<p></p>'); }
+  } else { renderCategories(); renderAnimalSpeciesField(); setEditorHtml('<p></p>'); }
   $('[data-preview-editor-title]').textContent = post ? '콘텐츠 수정' : '새 콘텐츠 작성';
   $('[data-preview-delete]').hidden = !post;
   const publicLink = $('[data-preview-public]');
@@ -395,11 +407,20 @@ const savePost = async (event) => {
     form.elements.categoryId.focus();
     return;
   }
+  const selectedCategory = previewState.categories.find((entry) => entry.id === value.categoryId);
+  const isDentistry = value.contentType === 'treatment_case' && selectedCategory?.slug === 'dentistry';
+  if (isDentistry && !value.animalSpecies) {
+    setMessage('치과 치료사례는 동물 종을 선택해 주세요.', true);
+    form.elements.animalSpecies.focus();
+    return;
+  }
   const contentHtml = getEditorHtml();
   const content = getEditorText().trim();
   const now = new Date().toISOString();
   const previous = previewState.editingPost || previewState.posts.find((entry) => entry.id === previewState.editingId);
   const payload = { content_type: value.contentType, slug: previous?.slug || createPostSlug(value.contentType, title), category_id: value.categoryId || null, title, excerpt: value.excerpt.trim(), source_url: value.sourceUrl.trim() || null, original_published_at: isoDateOrNull(value.originalPublishedAt), content_json: getEditorJson(), content_html: contentHtml, content_text: content, featured_media_id: previewState.featuredMedia?.id || previous?.featured_media_id || null, status: value.status, published_at: value.status === 'published' ? (previous?.published_at || now) : null, updated_by: previewState.user?.id || null, updated_at: now };
+  if (isDentistry) payload.animal_species = value.animalSpecies;
+  else if (previous?.animal_species) payload.animal_species = null;
   try {
     let saved;
     if (isMock()) {
@@ -433,7 +454,12 @@ const savePost = async (event) => {
       await loadRemoteData(); await syncDeploymentStatus(); renderDeploymentStatus();
       setMessage(publishError ? `발행은 저장됐지만 Preview 배포 요청에 실패했습니다: ${await functionErrorMessage(publishError)}` : `발행 및 Preview 배포를 요청했습니다.${publishData?.status === 'queued' ? ' 현재 배포와 병합됩니다.' : ''} 실제 배포 완료 전까지 공개 완료로 표시하지 않습니다.`, Boolean(publishError));
     } else setMessage(value.status === 'published' ? '모의 발행 상태로 저장되었습니다.' : '저장되었습니다.');
-  } catch (error) { setMessage(`저장 실패: ${error.message}`, true); }
+  } catch (error) {
+    const message = /animal_species/i.test(error?.message || '')
+      ? '치과 동물 종 기능을 사용하려면 Preview Supabase SQL 적용이 먼저 필요합니다.'
+      : `저장 실패: ${error.message}`;
+    setMessage(message, true);
+  }
 };
 
 const getPostMedia = async (postId) => {
@@ -560,7 +586,8 @@ const boot = async () => {
   $('[data-preview-text-size]').addEventListener('change', (event) => { const value = event.target.value; if (value && !previewState.editor.setTextSize(value)) setMessage('선택한 글자 크기를 적용하지 못했습니다.', true); else writeDraft(); });
   $('[data-preview-text-size-reset]').addEventListener('click', () => { previewState.editor.clearTextSize(); $('[data-preview-text-size]').value = ''; writeDraft(); });
   $('[data-preview-insert-link]').addEventListener('click', () => { const url = prompt('연결할 URL을 입력해 주세요.'); if (url) previewState.editor.addLink(url); });
-  $('[data-preview-content-type]').addEventListener('change', renderCategories);
+  $('[data-preview-content-type]').addEventListener('change', () => { renderCategories(); renderAnimalSpeciesField(); writeDraft(); });
+  $('[data-preview-category]').addEventListener('change', () => { renderAnimalSpeciesField(); writeDraft(); });
   $('[data-preview-image-input]').addEventListener('change', async (event) => { try { await uploadFeaturedImage(event.target.files?.[0]); } catch (error) { $('[data-preview-image-status]').textContent = error.message; } });
   $('[data-preview-body-image-input]').addEventListener('change', async (event) => { try { await uploadBodyImage(event.target.files?.[0]); } catch (error) { $('[data-preview-body-image-status]').textContent = error.message; } });
   $('[data-preview-body-video-input]').addEventListener('change', async (event) => { try { await uploadBodyVideo(event.target.files?.[0]); } catch (error) { $('[data-preview-body-video-status]').textContent = error.message; } });

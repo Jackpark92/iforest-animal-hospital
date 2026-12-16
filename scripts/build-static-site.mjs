@@ -397,7 +397,7 @@ function postDocument(post) {
 </html>`;
 }
 
-function listingDocument(type, posts, category = null, allCategories = null) {
+function listingDocument(type, posts, category = null, allCategories = null, animalSpecies = '') {
   const label = contentTypeInfo(type).label;
   const heading = category ? `${category.name} | ${label}` : label;
   const cards = posts.map((post) => {
@@ -408,10 +408,16 @@ function listingDocument(type, posts, category = null, allCategories = null) {
     return `<li class="cms-list-card"><a href="${escapeHtml(href)}"${external}><span class="cms-list-thumb"><span class="cms-list-fallback-icon" aria-hidden="true">+</span>${image ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(imageAlt)}" loading="lazy" onerror="this.remove()">` : ''}</span><span class="cms-list-copy"><em>${escapeHtml(post.category?.name || label)}</em><strong>${escapeHtml(post.title)}</strong>${post.excerpt ? `<span class="cms-list-excerpt">${escapeHtml(post.excerpt)}</span>` : ''}<small>${post.isLegacy ? '자세히 보기 ↗' : '자세히 보기 →'}</small></span></a></li>`;
   }).join('');
   const rootPath = contentRootPath(type);
-  const canonicalPath = category ? `${rootPath}category/${encodeURIComponent(category.slug)}/` : rootPath;
+  const canonicalPath = category
+    ? `${rootPath}category/${encodeURIComponent(category.slug)}/${animalSpecies ? `${encodeURIComponent(animalSpecies)}/` : ''}`
+    : rootPath;
   const categories = allCategories || new Map(posts.filter((post) => post.category?.slug).map((post) => [post.category.slug, post.category]));
   const categoryLinks = orderedCategories(categories.values(), type).map((entry) => `<a href="${rootPath}category/${encodeURIComponent(entry.slug)}/">${escapeHtml(entry.name)}</a>`).join('');
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">${previewRobotsMeta}<title>${escapeHtml(heading)} | 아이숲동물병원</title><link rel="canonical" href="${canonicalOrigin}${canonicalPath}"><link rel="stylesheet" href="/styles.css"></head><body>${siteChrome()}<main class="cms-list-page"><p class="cms-post-category">${label}</p><h1>${escapeHtml(heading)}</h1>${categoryLinks ? `<nav class="cms-category-links" aria-label="${label} 카테고리"><a href="${rootPath}">전체</a>${categoryLinks}</nav>` : ''}<ul>${cards || '<li><span>아직 공개된 글이 없습니다.</span></li>'}</ul></main>${siteFooter()}</body></html>`;
+  const speciesLink = (species, label) => `<a href="${rootPath}category/dentistry/${species ? `${species}/` : ''}"${animalSpecies === species ? ' class="is-active" aria-current="page"' : ''}>${label}</a>`;
+  const speciesLinks = type === 'treatment_case' && category?.slug === 'dentistry'
+    ? `<nav class="cms-category-links cms-species-links" aria-label="치과 동물 종 필터">${speciesLink('', '전체')}${speciesLink('dog', '강아지')}${speciesLink('cat', '고양이')}</nav>`
+    : '';
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">${previewRobotsMeta}<title>${escapeHtml(heading)} | 아이숲동물병원</title><link rel="canonical" href="${canonicalOrigin}${canonicalPath}"><link rel="stylesheet" href="/styles.css"></head><body>${siteChrome()}<main class="cms-list-page"><p class="cms-post-category">${label}</p><h1>${escapeHtml(heading)}</h1>${categoryLinks ? `<nav class="cms-category-links" aria-label="${label} 카테고리"><a href="${rootPath}">전체</a>${categoryLinks}</nav>` : ''}${speciesLinks}<ul>${cards || '<li><span>아직 공개된 글이 없습니다.</span></li>'}</ul></main>${siteFooter()}</body></html>`;
 }
 
 async function generateCmsPages(posts) {
@@ -440,7 +446,17 @@ async function generateCmsPages(posts) {
     for (const category of orderedCategories(categoryMap.values(), type)) {
       const categoryDirectory = join(directory, 'category', category.slug);
       await mkdir(categoryDirectory, { recursive: true });
-      await writeFile(join(categoryDirectory, 'index.html'), listingDocument(type, entries.filter((post) => post.category?.slug === category.slug), category, categoryMap));
+      const categoryEntries = type === 'treatment_case' && category.slug === 'cat-care'
+        ? entries.filter((post) => post.category?.slug === 'cat-care' || (post.category?.slug === 'dentistry' && post.animal_species === 'cat'))
+        : entries.filter((post) => post.category?.slug === category.slug);
+      await writeFile(join(categoryDirectory, 'index.html'), listingDocument(type, categoryEntries, category, categoryMap));
+      if (type === 'treatment_case' && category.slug === 'dentistry') {
+        for (const species of ['dog', 'cat']) {
+          const speciesDirectory = join(categoryDirectory, species);
+          await mkdir(speciesDirectory, { recursive: true });
+          await writeFile(join(speciesDirectory, 'index.html'), listingDocument(type, categoryEntries.filter((post) => post.animal_species === species), category, categoryMap, species));
+        }
+      }
     }
   }
 }
