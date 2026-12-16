@@ -78,6 +78,12 @@ const treatmentCategoryNames = new Map([
   ['심장·건강검진', '심장·건강검진'], ['심장건강검진', '심장·건강검진'], ['안과', '안과']
 ].map(([key, value]) => [key.replace(/[\s·ㆍ]/g, ''), value]));
 const treatmentCategoryOrder = (sharedCategoryDefinitions.treatment_case || []).map((category) => category.name);
+const treatmentCategorySlugs = new Map((sharedCategoryDefinitions.treatment_case || []).map((category) => [
+  String(category.name).normalize('NFKC').replace(/[\s·ㆍ]/g, ''), category.slug
+]));
+const treatmentCategorySlug = (name = '') => treatmentCategorySlugs.get(
+  String(name).normalize('NFKC').replace(/[\s·ㆍ]/g, '')
+) || categorySlug(name);
 const treatmentText = (post = {}) => [post.title, post.excerpt, post.content_text, post.content_html].filter(Boolean).join(' ').toLowerCase();
 const treatmentCategoryFromContent = (post = {}) => {
   const text = treatmentText(post);
@@ -280,7 +286,7 @@ async function fetchLegacyTreatmentCases() {
       original_published_at: item.originalPublishedAt || item.publishedAt || item.published_at || item.date || '',
       thumbnail: siteAssetUrl(item.thumbnail || item.images?.[0]?.src || ''),
       thumbnail_alt: item.thumbnailAlt || `${item.title} 대표 이미지`,
-      category: category ? { name: category, slug: categorySlug(category) } : null,
+      category: category ? { name: category, slug: treatmentCategorySlug(category) } : null,
       isLegacy: true,
     };
   });
@@ -428,7 +434,7 @@ async function generateCmsPages(posts) {
   for (const post of cmsCases) {
     const name = normalizedTreatmentCategory(post.category?.name || '');
     const category = treatmentCategoryOrder.includes(name) ? name : treatmentCategoryFromContent(post);
-    post.category = category ? { ...post.category, name: category, slug: categorySlug(category) } : null;
+    post.category = category ? { ...post.category, name: category, slug: treatmentCategorySlug(category) } : null;
   }
   const migratedSources = new Set(cmsCases.map((post) => normalizeSourceUrl(post.source_url)).filter(Boolean));
   const cases = sortByPublicationDate([...cmsCases, ...legacyCases.filter((post) => !migratedSources.has(normalizeSourceUrl(post.source_url)))]);
