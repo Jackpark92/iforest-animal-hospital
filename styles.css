@@ -6314,8 +6314,22 @@ address {
   .cms-list-card > a { grid-template-columns: 88px minmax(0, 1fr); gap: 14px; min-height: 88px; }
   .cms-list-thumb { min-height: 88px; }
   .cms-list-copy { padding: 10px 14px 10px 0; }
-  .cms-list-copy strong { font-size: 16px; }
-  .cms-list-excerpt { font-size: 13px; }
+  .cms-list-copy strong {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 16px;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .cms-list-excerpt {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 13px;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
 }
 
 @media (max-width: 360px) {
