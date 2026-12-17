@@ -340,11 +340,22 @@ async function writeBuildManifest(posts) {
   return manifest;
 }
 
-const siteChrome = () => `<header class="site-header cms-site-header">
-  <a class="brand" href="/" aria-label="아이숲동물병원 홈"><img src="/assets/logo-transparent.png" alt="아이숲동물병원 로고"></a>
-  <nav class="desktop-nav" aria-label="주요 메뉴"><a href="/#about-intro">병원안내</a><a href="/#services">진료과목</a><a href="/treatment-cases/">치료사례</a><a href="/health-info/">건강정보</a><a href="/news/">병원 소식</a><a href="/price/">진료안내</a><a href="/#location">오시는 길</a></nav>
-  <a class="header-cta" href="/#visit">진료 예약</a>
-</header>`;
+const siteChrome = () => `<header class="site-header cms-site-header" data-header>
+  <a class="brand" href="/#top" aria-label="아이숲동물병원 홈"><img src="/assets/logo-transparent.png" alt="아이숲동물병원 로고"></a>
+  <nav class="desktop-nav" aria-label="주요 메뉴">
+    <div class="nav-dropdown" data-desktop-dropdown><button class="nav-dropdown-toggle" type="button" aria-expanded="false" aria-controls="about-submenu" data-desktop-dropdown-toggle>병원안내</button><div class="nav-submenu" id="about-submenu" data-desktop-submenu><a href="/#about-intro">인사말</a><a href="/#about-philosophy">진료 철학</a><a href="/#why-iforest">아이숲의 특별함</a><a href="/#equipment-care">의료장비 및 진료환경</a></div></div>
+    <a href="/#doctor">의료진</a><a href="/#services">진료과목</a>
+    <div class="nav-dropdown" data-desktop-dropdown><button class="nav-dropdown-toggle" type="button" aria-expanded="false" aria-controls="cases-submenu" data-desktop-dropdown-toggle>치료사례</button><div class="nav-submenu" id="cases-submenu" data-desktop-submenu><a href="/treatment-cases/">치료사례 전체 보기</a><a href="/treatment-cases/category/orthopedics/">정형외과</a><a href="/treatment-cases/category/general-surgery-oncology/">일반외과·종양수술</a><a href="/treatment-cases/category/dentistry/">치과</a><a href="/treatment-cases/category/internal-medicine-senior/">내과·노령질환</a><a href="/treatment-cases/category/cardiac-checkup/">심장·건강검진</a><a href="/treatment-cases/category/ophthalmology/">안과</a><a href="/treatment-cases/category/cat-care/">고양이 특화진료</a></div></div>
+    <a href="/health-info/">건강정보</a><a href="/news/">병원소식</a><a href="/#visit">진료안내</a><a href="/#location">오시는 길</a>
+  </nav>
+  <a class="header-cta" href="/#visit">진료 예약</a><button class="menu-toggle" type="button" data-menu-toggle aria-label="메뉴 열기" aria-expanded="false"><span></span><span></span></button>
+</header>
+<nav class="mobile-nav" data-mobile-nav aria-label="모바일 메뉴">
+  <div class="mobile-accordion"><button type="button" aria-expanded="false" aria-controls="mobile-about-submenu" data-mobile-accordion>병원안내</button><div class="mobile-submenu" id="mobile-about-submenu"><a href="/#about-intro">인사말</a><a href="/#about-philosophy">진료 철학</a><a href="/#why-iforest">아이숲의 특별함</a><a href="/#equipment-care">의료장비 및 진료환경</a></div></div>
+  <a href="/#doctor">의료진</a><a href="/#services">진료과목</a>
+  <div class="mobile-accordion"><button type="button" aria-expanded="false" aria-controls="mobile-cases-submenu" data-mobile-accordion>치료사례</button><div class="mobile-submenu" id="mobile-cases-submenu"><a href="/treatment-cases/">치료사례 전체 보기</a><a href="/treatment-cases/category/orthopedics/">정형외과</a><a href="/treatment-cases/category/general-surgery-oncology/">일반외과·종양수술</a><a href="/treatment-cases/category/dentistry/">치과</a><a href="/treatment-cases/category/internal-medicine-senior/">내과·노령질환</a><a href="/treatment-cases/category/cardiac-checkup/">심장·건강검진</a><a href="/treatment-cases/category/ophthalmology/">안과</a><a href="/treatment-cases/category/cat-care/">고양이 특화진료</a></div></div>
+  <a href="/health-info/">건강정보</a><a href="/news/">병원소식</a><a href="/#visit">진료안내</a><a href="/#location">오시는 길</a><a class="mobile-cta" href="/#visit">진료 예약</a>
+</nav>`;
 
 const siteFooter = () => `<footer class="site-footer cms-site-footer"><div><img src="/assets/logo-transparent.png" alt="아이숲동물병원"><p>우리 아이 평생주치의</p></div><div class="footer-info"><p>아이숲동물병원 · 광명시 철산동</p><nav class="footer-links" aria-label="푸터 메뉴"><a href="/health-info/">건강정보</a><a href="/treatment-cases/">치료사례</a><a href="/news/">병원 소식</a><a href="/price/">진료비 안내</a></nav></div></footer>`;
 
@@ -399,6 +410,7 @@ function postDocument(post) {
     </article>
   </main>
   ${siteFooter()}
+  <script src="/script.js" defer></script>
 </body>
 </html>`;
 }
@@ -423,7 +435,7 @@ function listingDocument(type, posts, category = null, allCategories = null, ani
   const speciesLinks = type === 'treatment_case' && category?.slug === 'dentistry'
     ? `<nav class="cms-category-links cms-species-links" aria-label="치과 동물 종 필터">${speciesLink('', '전체')}${speciesLink('dog', '강아지')}${speciesLink('cat', '고양이')}</nav>`
     : '';
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">${previewRobotsMeta}<title>${escapeHtml(heading)} | 아이숲동물병원</title><link rel="canonical" href="${canonicalOrigin}${canonicalPath}"><link rel="stylesheet" href="/styles.css"></head><body>${siteChrome()}<main class="cms-list-page"><p class="cms-post-category">${label}</p><h1>${escapeHtml(heading)}</h1>${categoryLinks ? `<nav class="cms-category-links" aria-label="${label} 카테고리"><a href="${rootPath}">전체</a>${categoryLinks}</nav>` : ''}${speciesLinks}<ul>${cards || '<li><span>아직 공개된 글이 없습니다.</span></li>'}</ul></main>${siteFooter()}</body></html>`;
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">${previewRobotsMeta}<title>${escapeHtml(heading)} | 아이숲동물병원</title><link rel="canonical" href="${canonicalOrigin}${canonicalPath}"><link rel="stylesheet" href="/styles.css"></head><body>${siteChrome()}<main class="cms-list-page"><p class="cms-post-category">${label}</p><h1>${escapeHtml(heading)}</h1>${categoryLinks ? `<nav class="cms-category-links" aria-label="${label} 카테고리"><a href="${rootPath}">전체</a>${categoryLinks}</nav>` : ''}${speciesLinks}<ul>${cards || '<li><span>아직 공개된 글이 없습니다.</span></li>'}</ul></main>${siteFooter()}<script src="/script.js" defer></script></body></html>`;
 }
 
 async function generateCmsPages(posts) {

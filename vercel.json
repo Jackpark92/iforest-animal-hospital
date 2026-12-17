@@ -9,5 +9,14 @@
       ]
     }
   ],
+  "redirects": [
+    { "source": "/treatment-cases/category/정형외과/", "destination": "/treatment-cases/category/orthopedics/", "statusCode": 301 },
+    { "source": "/treatment-cases/category/일반외과-종양수술/", "destination": "/treatment-cases/category/general-surgery-oncology/", "statusCode": 301 },
+    { "source": "/treatment-cases/category/치과/", "destination": "/treatment-cases/category/dentistry/", "statusCode": 301 },
+    { "source": "/treatment-cases/category/내과-노령질환/", "destination": "/treatment-cases/category/internal-medicine-senior/", "statusCode": 301 },
+    { "source": "/treatment-cases/category/심장-건강검진/", "destination": "/treatment-cases/category/cardiac-checkup/", "statusCode": 301 },
+    { "source": "/treatment-cases/category/안과/", "destination": "/treatment-cases/category/ophthalmology/", "statusCode": 301 },
+    { "source": "/treatment-cases/category/고양이-특화진료/", "destination": "/treatment-cases/category/cat-care/", "statusCode": 301 }
+  ],
   "cleanUrls": false
 }
